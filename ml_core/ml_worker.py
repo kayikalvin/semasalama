@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime
 import os, json, time, logging
 from redis import Redis
@@ -38,9 +39,25 @@ def publish_new_incident(incident):
     })
     redis_conn.publish("incident:new", payload)
 
+
 def init_consumer_group():
-    try: redis_conn.xgroup_create(STREAM_KEY, GROUP_NAME, id='0', mkstream=True)
-    except: pass
+    try:
+        redis_conn.xgroup_create(STREAM_KEY, GROUP_NAME, id='0', mkstream=True)
+    except:
+        pass
+
+
+async def send_cot_to_tak(cot_xml):
+    try:
+        reader, writer = await asyncio.open_connection("tak_server", 8087)
+        writer.write(cot_xml.encode())
+        await writer.drain()
+        writer.close()
+        await writer.wait_closed()
+        logger.info("CoT sent to TAK server")
+    except Exception as e:
+        logger.error(f"Failed to send CoT to TAK: {e}")
+
 
 async def process_single_message(msg_data):
     text = msg_data.get('text', '')
@@ -72,7 +89,6 @@ async def process_single_message(msg_data):
 
     conn = db_pool.getconn()
     try:
-        # Begin transaction – commit on success, rollback on exception
         conn.autocommit = False
         cur = conn.cursor()
         try:
@@ -104,6 +120,7 @@ async def process_single_message(msg_data):
         if is_new:
             try:
                 cot_xml = build_cot(incident)
+                await send_cot_to_tak(cot_xml)           # <-- added TAK sending
                 logger.info(f"CoT XML generated for incident {inc_id}")
                 cur2 = conn.cursor()
                 cur2.execute("""
@@ -113,11 +130,13 @@ async def process_single_message(msg_data):
                 conn.commit()
                 cur2.close()
                 alert_on_new_group(group_id, incident)
+                publish_new_incident(incident)            # <-- added Socket.IO publish
             except Exception as e:
                 logger.error(f"CoT/SMS error: {e}")
     finally:
         conn.autocommit = True
         db_pool.putconn(conn)
+
 
 def execution_worker_loop():
     init_consumer_group()
@@ -145,7 +164,7 @@ def execution_worker_loop():
                             else:
                                 data['retries'] = retries
                                 redis_conn.xadd(STREAM_KEY, {'data': json.dumps(data)})
-                            redis_conn.xack(STREAM_KEY, GROUP_NAME, msg_id)
+                            redis_conn.xack(STREAM_KEY, GROUP_NAME, msg_id)  # always ACK
 
             if time.time() - last_autoclaim > 60:
                 claimed = redis_conn.xautoclaim(STREAM_KEY, GROUP_NAME, CONSUMER_NAME,
@@ -158,6 +177,7 @@ def execution_worker_loop():
         except Exception as e:
             logger.error(f"Loop error: {e}")
             time.sleep(2)
+
 
 if __name__ == '__main__':
     execution_worker_loop()
