@@ -1,0 +1,7 @@
+*env
+/env
+/nominatim-data/*.osm.pbf 
+/models/
+/models/*
+logs/*
+/models/*

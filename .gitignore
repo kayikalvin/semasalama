@@ -1,0 +1,8 @@
+# Ignore models directory
+models/
+
+# Ignore nominatim-data directory
+nominatim-data/
+
+# Ignore environment file
+.env
