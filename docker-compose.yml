@@ -98,7 +98,8 @@ services:
 
   tak_server:
   # Official FreeTAKServer image – tag 1.9.10 is known to work
-    image: freetak/freetakserver
+    image: ghcr.io/freetakteam/freetakserver:1.9.10
+
     ports:
       - "8087:8087"
       - "8089:8089"
