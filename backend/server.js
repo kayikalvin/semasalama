@@ -6,8 +6,12 @@ const http = require('http');
 const crypto = require('crypto');
 const Redis = require('ioredis');
 const rateLimit = require('express-rate-limit');
+const { Server } = require('socket.io');
 
 const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: '*' } });
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -18,8 +22,6 @@ const redis = new Redis({
   maxRetriesPerRequest: null,
   enableOfflineQueue: true
 });
-
-
 
 // Redis subscriber for incident events
 const subscriber = redis.duplicate();
@@ -38,7 +40,6 @@ subscriber.on('message', (channel, message) => {
     }
   }
 });
-
 
 const ingestLimiter = rateLimit({
   windowMs: 1000,
@@ -91,8 +92,8 @@ app.post('/api/v1/ingest/ushahidi-webhook', ingestLimiter, async (req, res) => {
   return res.status(200).json({ status: 'queued' });
 });
 
-// Test ingest endpoint (remove in production)
-app.post('/test/ingest', async (req, res) => {
+// Test ingest endpoint (under /api for Nginx)
+app.post('/api/test/ingest', async (req, res) => {
   const { text, sender, source } = req.body;
   if (!text) return res.status(400).json({ error: 'Missing text' });
   try {
@@ -103,6 +104,7 @@ app.post('/test/ingest', async (req, res) => {
   }
 });
 
+// Real incidents API
 app.get('/api/incidents', async (req, res) => {
   try {
     const { Pool } = require('pg');
@@ -140,8 +142,5 @@ app.get('/health', async (req, res) => {
   });
 });
 
-// Placeholder incidents API
-app.get('/api/incidents', (req, res) => res.json([]));
-
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Gateway running on port ${PORT}`));
+server.listen(PORT, () => console.log(`Gateway running on port ${PORT}`));
