@@ -106,6 +106,7 @@ services:
       - "19023:19023"
     volumes:
       - fts_data:/opt/fts
+      - ./fts_config.yml:/opt/fts/config.yml:ro
     environment:
       FTS_COT_PORT: 8087
       FTS_SSLCOT_PORT: 8089

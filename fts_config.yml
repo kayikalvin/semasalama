@@ -1,0 +1,5 @@
+fts:
+  cot_port: 8087
+  ssl_cot_port: 8089
+  api_port: 19023
+  data_package_dir: /opt/fts
