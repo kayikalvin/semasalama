@@ -96,22 +96,22 @@ services:
   #       limits:
   #         memory: 4G
 
-  # tak_server:
-  # # Official FreeTAKServer image – tag 1.9.10 is known to work
-  #   image: freetak/freetakserver
-  #   ports:
-  #     - "8087:8087"
-  #     - "8089:8089"
-  #     - "19023:19023"
-  #   volumes:
-  #     - fts_data:/opt/fts
-  #   environment:
-  #     FTS_COT_PORT: 8087
-  #     FTS_SSLCOT_PORT: 8089
-  #     FTS_API_PORT: 19023
-  #   networks:
-  #     - semasalama_net
-  #   restart: unless-stopped
+  tak_server:
+  # Official FreeTAKServer image – tag 1.9.10 is known to work
+    image: freetak/freetakserver
+    ports:
+      - "8087:8087"
+      - "8089:8089"
+      - "19023:19023"
+    volumes:
+      - fts_data:/opt/fts
+    environment:
+      FTS_COT_PORT: 8087
+      FTS_SSLCOT_PORT: 8089
+      FTS_API_PORT: 19023
+    networks:
+      - semasalama_net
+    restart: unless-stopped
 
   nginx:
     image: nginx:1.25-alpine
