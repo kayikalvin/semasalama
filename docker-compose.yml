@@ -61,7 +61,8 @@ services:
       DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@datastore:5432/${DB_NAME}
       REDIS_HOST: queue_broker
       REDIS_PASSWORD: ${REDIS_PASSWORD}
-      NOMINATIM_URL: http://nominatim:8080
+      NOMINATIM_URL: ${NOMINATIM_URL}
+      LOCAL_NOMINATIM_URL: http://nominatim:8080
       AT_USERNAME: ${AT_USERNAME}
       AT_API_KEY: ${AT_API_KEY}
       USE_DUMMY_NLP: ${USE_DUMMY_NLP}
@@ -88,7 +89,7 @@ services:
       PBF_PATH: /nominatim/data/kenya-260705.osm.pbf
     volumes:
       - nominatim_data:/nominatim/import/data
-      - ./nominatim-data:/nominatim/data/import:rw   # place kenya-latest.osm.pbf here
+      - ./nominatim-data:/nominatim/data:rw   # place kenya-260705.osm.pbf here
     networks:
       - semasalama_net
     restart: unless-stopped

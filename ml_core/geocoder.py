@@ -18,8 +18,10 @@ class TokenBucket:
         self.tokens -= 1
 
 class KenyanGeocoder:
-    def __init__(self, nominatim_url="http://nominatim:8080"):
-        self.url = nominatim_url
+    def __init__(self, primary_url="http://nominatim:8080", fallback_url="http://nominatim:8080"):
+        self.urls = [primary_url]
+        if fallback_url and fallback_url != primary_url:
+            self.urls.append(fallback_url)
         self.bucket = TokenBucket(rate=1.0, capacity=1)
         self.session = None
         self.db_pool = pool.SimpleConnectionPool(1, 10, os.getenv('DATABASE_URL'))
@@ -29,19 +31,29 @@ class KenyanGeocoder:
             self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5))
         return self.session
 
+    async def _try_search(self, url: str, place_name: str) -> dict | None:
+        session = await self._get_session()
+        params = {'q': f"{place_name}, Kenya", 'format': 'json', 'limit': 1}
+        async with session.get(f"{url}/search", params=params) as resp:
+            if resp.status == 200:
+                data = await resp.json()
+                if data:
+                    return {'lat': float(data[0]['lat']), 'lon': float(data[0]['lon']),
+                            'display': data[0]['display_name']}
+        return None
+
     async def geocode(self, place_name: str) -> dict | None:
         try:
             await self.bucket.acquire()
-            session = await self._get_session()
-            params = {'q': f"{place_name}, Kenya", 'format': 'json', 'limit': 1}
-            async with session.get(f"{self.url}/search", params=params) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    if data:
-                        return {'lat': float(data[0]['lat']), 'lon': float(data[0]['lon']),
-                                'display': data[0]['display_name']}
+            for url in self.urls:
+                try:
+                    result = await self._try_search(url, place_name)
+                    if result:
+                        return result
+                except Exception as e:
+                    logger.warning(f"Nominatim endpoint {url} failed: {e}")
         except Exception as e:
-            logger.warning(f"Nominatim not available: {e}")
+            logger.warning(f"Geocoding rate limiter or session error: {e}")
 
         return await asyncio.get_event_loop().run_in_executor(None, self._gazetteer_lookup, place_name)
 

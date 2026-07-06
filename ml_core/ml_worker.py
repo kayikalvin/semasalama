@@ -24,7 +24,10 @@ BATCH_SIZE = 16
 MAX_RETRIES = 3
 
 db_pool = pool.SimpleConnectionPool(1, 10, os.getenv('DATABASE_URL'))
-geocoder = KenyanGeocoder(os.getenv('NOMINATIM_URL', 'http://nominatim:8080'))
+geocoder = KenyanGeocoder(
+    os.getenv('NOMINATIM_URL', 'http://nominatim:8080'),
+    os.getenv('LOCAL_NOMINATIM_URL', 'http://nominatim:8080')
+)
 
 
 def publish_new_incident(incident):
