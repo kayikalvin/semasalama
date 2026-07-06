@@ -84,7 +84,7 @@ services:
   nominatim:
     image: mediagis/nominatim:4.3
     environment:
-      PBF_PATH: /nominatim/data/kenya-260602.osm.pbf
+      PBF_PATH: /nominatim/data/kenya-260705.osm.pbf
     volumes:
       - nominatim_data:/nominatim/data
       - ./nominatim-data:/nominatim/data/import:ro   # place kenya-latest.osm.pbf here
