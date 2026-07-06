@@ -88,13 +88,7 @@ services:
       PBF_PATH: /nominatim/data/kenya-260705.osm.pbf
     volumes:
       - nominatim_data:/nominatim/import/data
-      - ./nominatim-data:/nominatim/data:rw   # place kenya-260705.osm.pbf here
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8080/ >/dev/null 2>&1"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 60s
+      - ./nominatim-data:/nominatim/data/import:rw   # place kenya-latest.osm.pbf here
     networks:
       - semasalama_net
     restart: unless-stopped
