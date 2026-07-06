@@ -62,7 +62,7 @@ services:
       REDIS_HOST: queue_broker
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       NOMINATIM_URL: ${NOMINATIM_URL}
-      LOCAL_NOMINATIM_URL: http://nominatim:8080
+      LOCAL_NOMINATIM_URL: "http://nominatim:8080"
       AT_USERNAME: ${AT_USERNAME}
       AT_API_KEY: ${AT_API_KEY}
       USE_DUMMY_NLP: ${USE_DUMMY_NLP}
@@ -92,6 +92,12 @@ services:
       - ./nominatim-data:/nominatim/data:rw   # place kenya-260705.osm.pbf here
     networks:
       - semasalama_net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/search?q=Nairobi&format=json&limit=1 >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
     restart: unless-stopped
     deploy:
       resources:

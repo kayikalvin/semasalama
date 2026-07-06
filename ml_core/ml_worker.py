@@ -1,32 +1,35 @@
 import asyncio
 from datetime import datetime
-import os, json, time, logging
+import os
+import json
+import time
+import logging
 from redis import Redis
-from nlp_pipeline import process_texts
+from nlp_pipeline import process_texts, COMMON_TOWNS
 from geocoder import KenyanGeocoder
 from clustering import find_or_create_group
 from cot_emitter import build_cot
 from sms_alerter import alert_on_new_group
-import psycopg2
 from psycopg2 import pool
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-redis_conn = Redis(host=os.getenv('REDIS_HOST', 'queue_broker'), port=6379,
+redis_conn = Redis(host=os.getenv('REDIS_HOST', 'queue_broker'), port=int(os.getenv('REDIS_PORT', '6379')),
                    password=os.getenv('REDIS_PASSWORD'), decode_responses=True)
 
 STREAM_KEY = "emergency:feed"
 DEAD_LETTER = "emergency:feed:dead"
 GROUP_NAME = "nlp-workers"
 CONSUMER_NAME = f"worker-{os.getpid()}-{int(time.time())}"
-BATCH_SIZE = 16
-MAX_RETRIES = 3
+BATCH_SIZE = int(os.getenv('BATCH_SIZE', '16'))
+MAX_RETRIES = int(os.getenv('MAX_RETRIES', '3'))
 
-db_pool = pool.SimpleConnectionPool(1, 10, os.getenv('DATABASE_URL'))
+db_pool = pool.SimpleConnectionPool(1, int(os.getenv('DB_POOL_MAX', '10')), os.getenv('DATABASE_URL'))
+local_nominatim_url = os.getenv('LOCAL_NOMINATIM_URL') or 'http://nominatim:8080'
 geocoder = KenyanGeocoder(
     os.getenv('NOMINATIM_URL', 'http://nominatim:8080'),
-    os.getenv('LOCAL_NOMINATIM_URL', 'http://nominatim:8080')
+    local_nominatim_url
 )
 
 
@@ -40,19 +43,23 @@ def publish_new_incident(incident):
         "geocoded_address": incident.get("geocoded_address", ""),
         "created_at": datetime.utcnow().isoformat() + "Z"
     })
-    redis_conn.publish("incident:new", payload)
+    try:
+        redis_conn.publish("incident:new", payload)
+    except Exception as e:
+        logger.warning(f"Failed to publish incident:new: {e}")
 
 
 def init_consumer_group():
     try:
         redis_conn.xgroup_create(STREAM_KEY, GROUP_NAME, id='0', mkstream=True)
-    except:
+    except Exception:
+        # group probably exists
         pass
 
 
 async def send_cot_to_tak(cot_xml):
     try:
-        reader, writer = await asyncio.open_connection("tak_server", 8087)
+        reader, writer = await asyncio.open_connection(os.getenv('TAK_HOST', 'tak_server'), int(os.getenv('TAK_PORT', '8087')))
         writer.write(cot_xml.encode())
         await writer.drain()
         writer.close()
@@ -66,27 +73,56 @@ async def process_single_message(msg_data):
     text = msg_data.get('text', '')
     if not text:
         raise ValueError("Empty text")
+
+    # Run NLP (may be dummy or real)
     results = process_texts([text])
+    if not results:
+        logger.warning("NLP returned no results")
+        return
     nlp = results[0]
 
     locations = nlp.get('locations', [])
+    logger.info(f"Extracted locations for '{text}': {locations}")
+
+    # If NLP returned no locations, apply a short heuristic match for common towns
+    if not locations:
+        try:
+            tokens = [w.lower() for w in re.findall(r"[\w']+", text)]
+            for tok in tokens:
+                if tok in COMMON_TOWNS:
+                    locations = [tok.capitalize()]
+                    nlp['locations'] = locations
+                    logger.info(f"Heuristic town match in worker: {locations} for text: {text}")
+                    break
+        except Exception as e:
+            logger.warning(f"Worker heuristic town matcher failed: {e}")
+
     lat, lon, display = None, None, None
+    # Try geocoding using Nominatim/local then gazetteer fallback inside KenyanGeocoder
     if locations:
-        geo = await geocoder.geocode(locations[0])
-        if geo:
-            lat, lon, display = geo['lat'], geo['lon'], geo['display']
+        try:
+            geo = await geocoder.geocode(locations[0])
+            if geo:
+                lat, lon, display = geo['lat'], geo['lon'], geo.get('display')
+        except Exception as e:
+            logger.warning(f"Geocoder error: {e}")
+
     if lat is None or lon is None:
-        logger.warning(f"No geocoding for text: {text}")
+        logger.warning(
+            f"No geocoding for text: {text} (locations={locations}, primary_url={os.getenv('NOMINATIM_URL')}, local_url={local_nominatim_url})"
+        )
+        # Do not return here if NLP provided coordinates (rare). If no coords, bail.
         return
 
     incident = {
         'raw_text': text,
-        'lat': lat, 'lon': lon,
+        'lat': lat,
+        'lon': lon,
         'geocoded_address': display,
-        'primary_disaster_type': nlp['primary_disaster_type'],
-        'disaster_type': nlp['disaster_type'],
-        'urgency': nlp['urgency'],
-        'confidence': nlp['confidence'],
+        'primary_disaster_type': nlp.get('primary_disaster_type'),
+        'disaster_type': nlp.get('disaster_type'),
+        'urgency': nlp.get('urgency'),
+        'confidence': nlp.get('confidence', 0.0),
         'locations': locations
     }
 
@@ -109,7 +145,8 @@ async def process_single_message(msg_data):
                 incident['urgency'],
                 locations[0] if locations else None,
                 ', '.join(locations) if locations else None,
-                display, lon, lat, incident['confidence']
+                display,    # geocoded_address
+                incident['lon'], incident['lat'], incident['confidence']
             ))
             inc_id = cur.fetchone()[0]
             incident['id'] = inc_id
@@ -123,7 +160,7 @@ async def process_single_message(msg_data):
         if is_new:
             try:
                 cot_xml = build_cot(incident)
-                await send_cot_to_tak(cot_xml)           # <-- added TAK sending
+                await send_cot_to_tak(cot_xml)
                 logger.info(f"CoT XML generated for incident {inc_id}")
                 cur2 = conn.cursor()
                 cur2.execute("""
@@ -132,8 +169,9 @@ async def process_single_message(msg_data):
                 """, (inc_id, f"SemaSalama.{inc_id}", cot_xml, 'a-f-G'))
                 conn.commit()
                 cur2.close()
+                # Trigger SMS alerts (sends asynchronously or synchronously depending on implementation)
                 alert_on_new_group(group_id, incident)
-                publish_new_incident(incident)            # <-- added Socket.IO publish
+                publish_new_incident(incident)
             except Exception as e:
                 logger.error(f"CoT/SMS error: {e}")
     finally:
@@ -145,9 +183,9 @@ def execution_worker_loop():
     init_consumer_group()
     last_autoclaim = time.time()
     logger.info(f"Worker {CONSUMER_NAME} started")
-    import asyncio
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
+    import asyncio as _asyncio
+    loop = _asyncio.new_event_loop()
+    _asyncio.set_event_loop(loop)
 
     while True:
         try:
@@ -163,17 +201,26 @@ def execution_worker_loop():
                             logger.error(f"Failed {msg_id}: {e}")
                             retries = data.get('retries', 0) + 1
                             if retries > MAX_RETRIES:
-                                redis_conn.xadd(DEAD_LETTER, {'data': json.dumps(data), 'error': str(e)})
+                                try:
+                                    redis_conn.xadd(DEAD_LETTER, {'data': json.dumps(data), 'error': str(e)})
+                                except Exception as ex:
+                                    logger.error(f"Failed to add to dead letter: {ex}")
                             else:
                                 data['retries'] = retries
-                                redis_conn.xadd(STREAM_KEY, {'data': json.dumps(data)})
+                                try:
+                                    redis_conn.xadd(STREAM_KEY, {'data': json.dumps(data)})
+                                except Exception as ex:
+                                    logger.error(f"Failed to requeue message: {ex}")
                             redis_conn.xack(STREAM_KEY, GROUP_NAME, msg_id)  # always ACK
 
             if time.time() - last_autoclaim > 60:
-                claimed = redis_conn.xautoclaim(STREAM_KEY, GROUP_NAME, CONSUMER_NAME,
-                                                min_idle_time=120000, start_id='0-0', count=16)
-                if claimed and claimed[1]:
-                    logger.info(f"Reclaimed {len(claimed[1])} messages")
+                try:
+                    claimed = redis_conn.xautoclaim(STREAM_KEY, GROUP_NAME, CONSUMER_NAME,
+                                                    min_idle_time=120000, start_id='0-0', count=16)
+                    if claimed and len(claimed) > 1 and claimed[1]:
+                        logger.info(f"Reclaimed {len(claimed[1])} messages")
+                except Exception as e:
+                    logger.warning(f"xautoclaim failed: {e}")
                 last_autoclaim = time.time()
         except KeyboardInterrupt:
             break

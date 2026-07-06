@@ -1,11 +1,14 @@
 ﻿import re
 import os
 import logging
-from transformers import pipeline
+import psycopg2
+from psycopg2 import pool as pgpool
+from psycopg2.extras import RealDictCursor
 
 logger = logging.getLogger(__name__)
 
-USE_DUMMY = os.getenv('USE_DUMMY_NLP', 'true').lower() == 'true'
+# Try to load real models if available; fall back to dummy behavior if not.
+USE_DUMMY = os.getenv('USE_DUMMY_NLP', 'false').lower() == 'true'
 
 SHENG_MAP = {
     'nisaidieni': 'help us',
@@ -39,15 +42,31 @@ DISASTER_PRIORITY = [
     'OTHER',
 ]
 
+# Lazy-loaded transformers pipelines (optional)
 ner_pipeline = None
 zero_shot = None
 models_loaded = False
+db_pool = None
+
+# Initialize DB pool for gazetteer fallback if DATABASE_URL is provided
+try:
+    DATABASE_URL = os.getenv('DATABASE_URL')
+    if DATABASE_URL:
+        db_pool = pgpool.SimpleConnectionPool(1, int(os.getenv('DB_POOL_MAX', '5')), DATABASE_URL)
+        logger.info('Initialized gazetteer DB pool')
+except Exception as e:
+    logger.warning(f'Failed to initialize DB pool for gazetteer fallback: {e}')
 
 
 def _load_models():
     global ner_pipeline, zero_shot, models_loaded
+    if models_loaded or USE_DUMMY:
+        return
 
-    if models_loaded:
+    try:
+        from transformers import pipeline
+    except Exception as e:
+        logger.warning(f"transformers not available: {e}")
         return
 
     try:
@@ -68,10 +87,9 @@ def _load_models():
         logger.error(f'Failed to load zero-shot model: {e}')
         zero_shot = None
 
-    if ner_pipeline is not None and zero_shot is not None:
-        models_loaded = True
-    else:
-        logger.warning('One or more models failed to load – using dummy NLP')
+    models_loaded = (ner_pipeline is not None and zero_shot is not None)
+    if not models_loaded:
+        logger.warning('One or more NLP models failed to load – falling back to dummy logic.')
 
 
 DISASTER_LABELS = [
@@ -85,67 +103,124 @@ DISASTER_LABELS = [
 
 URGENCY_LABELS = ['critical', 'medium', 'low']
 
+# Quick heuristic list of common Kenyan towns/places for short-message fallback
+COMMON_TOWNS = {
+    'nairobi', 'mombasa', 'nakuru', 'eldoret', 'kisumu', 'kisii', 'thika', 'kitale',
+    'garissa', 'malindi', 'kisumu', 'meru', 'nyeri', 'nakuru', 'machakos', 'embu'
+}
+
+
+def _dummy_for_text(t: str) -> dict:
+    lower = t.lower()
+    has_water = any(w in lower for w in ['maji', 'flood', 'water', 'imeingia', 'mafuriko', 'mnyeshe', 'mvua'])
+    if has_water:
+        disaster = ['FLOOD']
+        primary = 'FLOOD'
+        urgency = 'CRITICAL'
+    else:
+        disaster = ['OTHER']
+        primary = 'OTHER'
+        urgency = 'LOW'
+    return {
+        'locations': ['Kisumu'],   # conservative test default; real pipeline should extract actual places
+        'urgency': urgency,
+        'disaster_type': disaster,
+        'primary_disaster_type': primary,
+        'confidence': 0.95,
+        'raw_text': t,
+    }
+
 
 def process_texts(texts: list) -> list:
+    """Process a list of texts and return structured NLP outputs.
+
+    Each returned dict includes:
+      - locations: list[str]
+      - urgency: str
+      - disaster_type: list[str]
+      - primary_disaster_type: str
+      - confidence: float
+      - raw_text: str
+    """
     if not texts:
         return []
 
-    normalized = [normalize(t) for t in texts]
+    _load_models()
 
     if USE_DUMMY or not models_loaded:
-        dummy = []
-        for t in texts:
-            lower = t.lower()
-            has_water = any(
-                w in lower
-                for w in ['maji', 'flood', 'water', 'imeingia', 'mafuriko', 'mnyeshe', 'mvua']
-            )
-
-            if has_water:
-                disaster = ['FLOOD']
-                primary = 'FLOOD'
-                urgency = 'CRITICAL'
-            else:
-                disaster = ['OTHER']
-                primary = 'OTHER'
-                urgency = 'LOW'
-
-            dummy.append({
-                'locations': ['Kisumu'],
-                'urgency': urgency,
-                'disaster_type': disaster,
-                'primary_disaster_type': primary,
-                'confidence': 0.95,
-                'raw_text': t,
-            })
-
-        return dummy
+        return [_dummy_for_text(t) for t in texts]
 
     output = []
-    for t in normalized:
+    normalized_texts = [normalize(t) for t in texts]
+    for orig, t in zip(texts, normalized_texts):
         locs = []
-        if ner_pipeline:
-            entities = ner_pipeline(t)
-            locs = [e['word'] for e in entities if e['entity_group'] == 'LOC']
+        try:
+            if ner_pipeline:
+                entities = ner_pipeline(t)
+                # aggregation_strategy='simple' returns 'word' and 'entity_group'
+                locs = [e['word'] for e in entities if e.get('entity_group') in ('LOC', 'LOCATION', 'GPE')]
+        except Exception as e:
+            logger.warning(f"NER pipeline failed on text '{t}': {e}")
+            locs = []
+
+        # If NER produced no locations, attempt a lightweight gazetteer lookup
+        if not locs and db_pool and os.getenv('ENABLE_GAZETTEER_FALLBACK', 'true').lower() == 'true':
+            try:
+                gaz_results = _gazetteer_lookup_sync(orig)
+                if gaz_results:
+                    locs = gaz_results
+                    logger.info(f"Gazetteer fallback found locations: {locs} for text: {orig}")
+            except Exception as e:
+                logger.warning(f"Gazetteer fallback failed: {e}")
+
+        # Quick heuristic fallback: check tokens against a small built-in town list
+        # This helps short Swahili messages like "Mafuriko Kisumu" where NER misses the place
+        if not locs:
+            try:
+                tokens = [w.lower() for w in re.findall(r"[\w']+", orig)]
+                logger.info(f"Heuristic tokens for '{orig}': {tokens}")
+                common_hits = list(COMMON_TOWNS.intersection(set(tokens)))
+                logger.info(f"Heuristic common_hits: {common_hits}")
+                heuristic_matches = [t.capitalize() for t in tokens if t in COMMON_TOWNS]
+                if heuristic_matches:
+                    # Deduplicate while preserving order
+                    seen = set()
+                    dedup = []
+                    for nm in heuristic_matches:
+                        if nm not in seen:
+                            seen.add(nm)
+                            dedup.append(nm)
+                    locs = dedup
+                    logger.info(f"Heuristic town match found locations: {locs} for text: {orig}")
+            except Exception as e:
+                logger.warning(f"Heuristic town matcher failed: {e}")
 
         urgency = 'MEDIUM'
         confidence = 0.0
-        if zero_shot:
-            result = zero_shot(t, URGENCY_LABELS)
-            urgency = result['labels'][0].upper()
-            confidence = result['scores'][0]
+        try:
+            if zero_shot:
+                rez = zero_shot(t, URGENCY_LABELS)
+                if rez and 'labels' in rez and rez['labels']:
+                    urgency = rez['labels'][0].upper()
+                    confidence = float(rez['scores'][0]) if rez.get('scores') else 0.0
+        except Exception as e:
+            logger.warning(f"Urgency classification failed: {e}")
 
         disaster_types = ['OTHER']
-        if zero_shot:
-            result = zero_shot(t, DISASTER_LABELS)
-            disaster_types = [
-                label.upper().replace(' ', '_')
-                for label, score in zip(result['labels'], result['scores'])
-                if score > 0.5
-            ]
-            if not disaster_types:
-                disaster_types = ['OTHER']
-            confidence = max(confidence, result['scores'][0])
+        try:
+            if zero_shot:
+                rez = zero_shot(t, DISASTER_LABELS)
+                if rez and 'labels' in rez:
+                    disaster_types = [
+                        label.upper().replace(' ', '_')
+                        for label, score in zip(rez['labels'], rez.get('scores', []))
+                        if score and score > 0.5
+                    ]
+                    if not disaster_types:
+                        disaster_types = ['OTHER']
+                    confidence = max(confidence, float(rez.get('scores', [0.0])[0]))
+        except Exception as e:
+            logger.warning(f"Disaster classification failed: {e}")
 
         primary = 'OTHER'
         for d in DISASTER_PRIORITY:
@@ -159,11 +234,49 @@ def process_texts(texts: list) -> list:
             'disaster_type': disaster_types,
             'primary_disaster_type': primary,
             'confidence': confidence,
-            'raw_text': t,
+            'raw_text': orig,
         })
 
     return output
 
 
-if not USE_DUMMY:
-    _load_models()
+def _gazetteer_lookup_sync(text: str) -> list:
+    """Synchronous heuristic gazetteer lookup: tries n-grams from the text against local_gazetteer.
+
+    Returns list of matched place names (may be empty).
+    """
+    if not db_pool:
+        return []
+    words = re.findall(r"[\w']+", text)
+    max_ngram = 4
+    found = []
+    conn = None
+    try:
+        conn = db_pool.getconn()
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # check longer n-grams first
+            for n in range(min(max_ngram, len(words)), 0, -1):
+                for i in range(0, len(words) - n + 1):
+                    ngram = ' '.join(words[i:i + n])
+                    # exact-ish match using ILIKE
+                    cur.execute(
+                        "SELECT name FROM local_gazetteer WHERE name ILIKE %s ORDER BY similarity(name, %s) DESC LIMIT 3",
+                        (f"%{ngram}%", ngram)
+                    )
+                    rows = cur.fetchall()
+                    for r in rows:
+                        name = r.get('name')
+                        if name and name not in found:
+                            found.append(name)
+                if found:
+                    # prefer longest matching n-gram(s)
+                    return found
+    except Exception as e:
+        logger.warning(f"Gazetteer lookup error: {e}")
+    finally:
+        if conn:
+            try:
+                db_pool.putconn(conn)
+            except Exception:
+                pass
+    return found
