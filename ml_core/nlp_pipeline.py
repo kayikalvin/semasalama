@@ -112,17 +112,72 @@ COMMON_TOWNS = {
 
 def _dummy_for_text(t: str) -> dict:
     lower = t.lower()
+
+    # Extract location from text: check common towns first, then look for "near X", "at X"
+    locations = []
+    for town in COMMON_TOWNS:
+        if town in lower:
+            locations = [town.capitalize()]
+            break
+
+    if not locations:
+        # Try "near/at/in <place>" patterns
+        m = re.search(r'\b(?:near|at|in|around|kwa|karibu)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)', t, re.IGNORECASE)
+        if m:
+            locations = [m.group(1).strip()]
+        else:
+            # Fallback: check for capitalized words that might be place names
+            words = re.findall(r'\b[A-Z][a-z]{3,}\b', t)
+            # Filter out common non-place words
+            skip = {'Help', 'Please', 'Water', 'Fire', 'Flood', 'Medical', 'Emergency', 'Alert', 'Nisaidieni', 'Saidieni'}
+            places = [w for w in words if w not in skip]
+            if places:
+                locations = [places[0]]
+
+    if not locations:
+        locations = ['Nairobi']  # absolute fallback
+
     has_water = any(w in lower for w in ['maji', 'flood', 'water', 'imeingia', 'mafuriko', 'mnyeshe', 'mvua'])
+    has_fire = any(w in lower for w in ['moto', 'fire', 'inawaka', 'burning'])
+    has_medical = any(w in lower for w in ['died', 'dead', 'injured', 'sick', 'hospital', 'ambulance', 'magonjwa'])
+    has_landslide = any(w in lower for w in ['landslide', 'maporomoko', 'rocks falling'])
+    has_collapse = any(w in lower for w in ['collapse', 'ollapsed', 'building fell', 'jumba'])
+
+    # Determine urgency from text signals
+    urgent_words = ['help', 'emergency', 'help us', 'help me', 'sos', 'help', 'nisaidieni', 'urgent', 'dying', 'trapped', 'suffocating']
+    has_urgency = any(w in lower for w in urgent_words)
+
     if has_water:
         disaster = ['FLOOD']
         primary = 'FLOOD'
+        urgency = 'CRITICAL'
+    elif has_fire:
+        disaster = ['FIRE']
+        primary = 'FIRE'
+        urgency = 'CRITICAL'
+    elif has_medical:
+        disaster = ['MEDICAL']
+        primary = 'MEDICAL'
+        urgency = 'CRITICAL'
+    elif has_landslide:
+        disaster = ['LANDSLIDE']
+        primary = 'LANDSLIDE'
+        urgency = 'CRITICAL'
+    elif has_collapse:
+        disaster = ['STRUCTURE_COLLAPSE']
+        primary = 'STRUCTURE_COLLAPSE'
+        urgency = 'CRITICAL'
+    elif has_urgency:
+        disaster = ['OTHER']
+        primary = 'OTHER'
         urgency = 'CRITICAL'
     else:
         disaster = ['OTHER']
         primary = 'OTHER'
         urgency = 'LOW'
+
     return {
-        'locations': ['Kisumu'],   # conservative test default; real pipeline should extract actual places
+        'locations': locations,
         'urgency': urgency,
         'disaster_type': disaster,
         'primary_disaster_type': primary,

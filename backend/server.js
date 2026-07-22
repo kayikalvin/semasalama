@@ -125,6 +125,29 @@ app.get('/api/incidents', async (req, res) => {
   }
 });
 
+// Incident detail API
+app.get('/api/incidents/:id', async (req, res) => {
+  try {
+    const { Pool } = require('pg');
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    const { rows } = await pool.query(
+      `SELECT id, primary_disaster_type, all_disaster_types, urgency_level AS urgency,
+              extracted_landmark, extracted_location_raw, geocoded_address,
+              ST_Y(geom_location) AS lat, ST_X(geom_location) AS lon,
+              confidence_score, admin_level_1, admin_level_2, admin_level_3,
+              resolved_status, created_at, updated_at
+       FROM tactical_incidents
+       WHERE id = $1`,
+      [req.params.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    res.json(rows[0]);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 // Health check
 app.get('/health', async (req, res) => {
   let redisStatus = 'disconnected', deadLetterCount = -1, streamDepth = -1;

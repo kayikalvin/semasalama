@@ -15,7 +15,7 @@ CREATE INDEX idx_incident_groups_geohash ON incident_groups(geohash);
 
 CREATE TABLE raw_feeds (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    source VARCHAR(30) NOT NULL CHECK (source IN ('SMS','X','USHAHIDI','RADIO','WEB')),
+    source VARCHAR(30) NOT NULL CHECK (source IN ('SMS','X','USHAHIDI','RADIO','WEB','TEST')),
     payload_text TEXT NOT NULL,
     sender_meta JSONB NOT NULL,
     processed BOOLEAN DEFAULT FALSE,

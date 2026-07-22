@@ -14,6 +14,10 @@ COT_TYPE_MAP = {
     'OTHER': 'a-f-G'
 }
 
+def get_cot_type(disaster: str) -> str:
+    return COT_TYPE_MAP.get(disaster, 'a-f-G')
+
+
 def build_cot(incident: dict) -> str:
     now = datetime.now(timezone.utc)
     stale = now + timedelta(hours=1)

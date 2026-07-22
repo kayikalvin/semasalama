@@ -24,15 +24,16 @@ def find_or_create_group(incident: dict, cur) -> tuple:
           AND created_at > NOW() - INTERVAL '30 minutes'
         ORDER BY created_at DESC
     """, (gh, lon, lat))
-    candidates = cur.fetchall()  # list of tuples (id, summary_text)
+    candidates = cur.fetchall()
 
     best_group, best_score = None, 0.0
     for cand in candidates:
         cand_id, cand_text = cand[0], cand[1]
-        score = text_similarity(incident['raw_text'], cand_text)
-        if score > best_score:
-            best_score = score
-            best_group = cand_id
+        if cand_text:
+            score = text_similarity(incident['raw_text'], cand_text)
+            if score > best_score:
+                best_score = score
+                best_group = cand_id
 
     if best_group and best_score > 0.7:
         logger.info(f"Merging into group {best_group} (sim={best_score:.2f})")

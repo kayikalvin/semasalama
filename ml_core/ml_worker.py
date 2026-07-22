@@ -1,6 +1,7 @@
 import asyncio
 from datetime import datetime
 import os
+import re
 import json
 import time
 import logging
@@ -8,7 +9,7 @@ from redis import Redis
 from nlp_pipeline import process_texts, COMMON_TOWNS
 from geocoder import KenyanGeocoder
 from clustering import find_or_create_group
-from cot_emitter import build_cot
+from cot_emitter import build_cot, get_cot_type
 from sms_alerter import alert_on_new_group
 from psycopg2 import pool
 
@@ -129,51 +130,58 @@ async def process_single_message(msg_data):
     conn = db_pool.getconn()
     try:
         conn.autocommit = False
-        cur = conn.cursor()
-        try:
+        with conn.cursor() as cur:
+            # Insert raw feed record first
+            cur.execute("""
+                INSERT INTO raw_feeds (source, payload_text, sender_meta, processed)
+                VALUES (%s, %s, %s, TRUE)
+                RETURNING id
+            """, (
+                msg_data.get('source', 'UNKNOWN'),
+                text,
+                json.dumps({'sender': msg_data.get('sender', 'unknown'), 'timestamp': msg_data.get('timestamp', '')})
+            ))
+            raw_feed_id = cur.fetchone()[0]
+
             group_id, is_new = find_or_create_group(incident, cur)
             cur.execute("""
                 INSERT INTO tactical_incidents
                 (raw_feed_id, incident_group_id, primary_disaster_type, all_disaster_types,
                  urgency_level, extracted_landmark, extracted_location_raw,
                  geocoded_address, geom_location, confidence_score)
-                VALUES (NULL, %s, %s, %s, %s, %s, %s, %s,
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s,
                         ST_SetSRID(ST_MakePoint(%s, %s), 4326), %s)
                 RETURNING id
             """, (
-                group_id, incident['primary_disaster_type'], incident['disaster_type'],
+                raw_feed_id, group_id, incident['primary_disaster_type'], incident['disaster_type'],
                 incident['urgency'],
                 locations[0] if locations else None,
                 ', '.join(locations) if locations else None,
-                display,    # geocoded_address
+                display,
                 incident['lon'], incident['lat'], incident['confidence']
             ))
             inc_id = cur.fetchone()[0]
             incident['id'] = inc_id
             conn.commit()
-            cur.close()
-        except Exception as inner_e:
-            conn.rollback()
-            cur.close()
-            raise inner_e
 
         if is_new:
             try:
                 cot_xml = build_cot(incident)
                 await send_cot_to_tak(cot_xml)
                 logger.info(f"CoT XML generated for incident {inc_id}")
-                cur2 = conn.cursor()
-                cur2.execute("""
-                    INSERT INTO cot_transmissions (incident_id, cot_uid, xml_payload, cot_type, delivery_status)
-                    VALUES (%s, %s, %s, %s, 'sent')
-                """, (inc_id, f"SemaSalama.{inc_id}", cot_xml, 'a-f-G'))
-                conn.commit()
-                cur2.close()
-                # Trigger SMS alerts (sends asynchronously or synchronously depending on implementation)
+                with conn.cursor() as cur2:
+                    cur2.execute("""
+                        INSERT INTO cot_transmissions (incident_id, cot_uid, xml_payload, cot_type, delivery_status)
+                        VALUES (%s, %s, %s, %s, 'sent')
+                    """, (inc_id, f"SemaSalama.{inc_id}", cot_xml, get_cot_type(incident['primary_disaster_type'])))
+                    conn.commit()
                 alert_on_new_group(group_id, incident)
                 publish_new_incident(incident)
             except Exception as e:
                 logger.error(f"CoT/SMS error: {e}")
+    except Exception as e:
+        conn.rollback()
+        raise e
     finally:
         conn.autocommit = True
         db_pool.putconn(conn)
