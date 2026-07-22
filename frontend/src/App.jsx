@@ -300,11 +300,21 @@ export default function App() {
           </AnimatePresence>
         </div>
 
-        {/* ─── Side Panel (Desktop) ─── */}
+        {/* ─── Side Panel ─── */}
+        {/* Desktop: always visible static sidebar */}
+        <div className="hidden lg:flex w-[340px] border-l border-white/5 flex-col shrink-0">
+          <IncidentPanel
+            onSelectIncident={(inc) => {
+              setSelectedIncident(inc);
+              setFocusIncident(inc);
+            }}
+          />
+        </div>
+
+        {/* Mobile: slide-in overlay panel */}
         <AnimatePresence>
           {panelOpen && (
             <>
-              {/* Mobile backdrop */}
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -312,27 +322,18 @@ export default function App() {
                 className="fixed inset-0 bg-black/60 backdrop-blur-sm z-20 lg:hidden"
                 onClick={() => setPanelOpen(false)}
               />
-              {/* Panel */}
               <motion.div
                 initial={{ x: '100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
                 transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-                className="
-                  fixed lg:static inset-y-0 right-0 top-0
-                  w-[85vw] sm:w-[360px] lg:w-[340px]
-                  glass border-l border-white/5
-                  flex flex-col shrink-0 z-30
-                  pt-[49px] lg:pt-0
-                  shadow-2xl lg:shadow-none
-                "
+                className="fixed inset-y-0 right-0 top-0 w-[85vw] sm:w-[360px] bg-gray-950 border-l border-white/5 flex flex-col shrink-0 z-30 pt-[49px] shadow-2xl lg:hidden"
               >
                 <IncidentPanel
                   onSelectIncident={(inc) => {
                     setSelectedIncident(inc);
                     setFocusIncident(inc);
-                    // close panel on mobile
-                    if (window.innerWidth < 1024) setPanelOpen(false);
+                    setPanelOpen(false);
                   }}
                 />
               </motion.div>

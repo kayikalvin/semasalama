@@ -83,7 +83,7 @@ export default function IncidentPanel({ onSelectIncident }) {
   const hasFilters = filterUrgency || filterDisaster;
 
   return (
-    <div className="flex flex-col h-full overflow-hidden bg-gray-950/50">
+    <div className="flex flex-col h-full overflow-hidden bg-gray-950">
       {/* Header */}
       <div className="px-4 py-3 border-b border-white/5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
