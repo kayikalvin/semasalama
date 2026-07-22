@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const Redis = require('ioredis');
 const rateLimit = require('express-rate-limit');
 const { Server } = require('socket.io');
+const { Pool } = require('pg');
 
 const app = express();
 const server = http.createServer(app);
@@ -15,6 +16,10 @@ const io = new Server(server, { cors: { origin: '*' } });
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// ─── #1 Singleton DB pool ────────────────────────────────────
+const db = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
+
+// ─── Redis ───────────────────────────────────────────────────
 const redis = new Redis({
   host: process.env.REDIS_HOST || 'queue_broker',
   port: 6379,
@@ -23,28 +28,58 @@ const redis = new Redis({
   enableOfflineQueue: true
 });
 
-// Redis subscriber for incident events
-const subscriber = redis.duplicate();
-subscriber.subscribe('incident:new', (err, count) => {
-  if (err) console.error('Failed to subscribe:', err);
-  else console.log(`Subscribed to incident:new (count: ${count})`);
-});
+// ─── #2 Redis Streams for incident events ─────────────────────
+// Instead of pub/sub (fire-and-forget), we use a dedicated stream.
+// The ML worker XADDs to 'incident:notifications'.
+// The gateway XREADGROUPs it, so no events are lost on restart.
+const INCIDENT_STREAM = 'incident:notifications';
+const INC_GROUP = 'gateway-readers';
+const INC_CONSUMER = `gateway-${process.pid}`;
 
-subscriber.on('message', (channel, message) => {
-  if (channel === 'incident:new') {
-    try {
-      const incident = JSON.parse(message);
-      io.emit('incident:new', incident);
-    } catch (e) {
-      console.error('Invalid incident message:', e);
-    }
-  }
-});
+async function initIncidentStream() {
+  try {
+    await redis.xgroup_create(INCIDENT_STREAM, INC_GROUP, id='0', mkstream:true);
+  } catch (e) { /* group exists */ }
+}
 
+function startIncidentListener() {
+  initIncidentStream().then(() => {
+    const poll = async () => {
+      try {
+        const msgs = await redis.xreadgroup('GROUP', INC_GROUP, INC_CONSUMER,
+          { [INCIDENT_STREAM]: '>' }, 10, 1000);
+        if (msgs) {
+          for (const [, entries] of msgs) {
+            for (const [id, fields] of entries) {
+              try {
+                const incident = JSON.parse(fields.data);
+                io.emit('incident:new', incident);
+              } catch (e) { /* skip bad messages */ }
+              await redis.xack(INCIDENT_STREAM, INC_GROUP, id);
+            }
+          }
+        }
+      } catch (e) { /* stream not ready yet */ }
+      setTimeout(poll, 200);
+    };
+    poll();
+    console.log('Incident stream listener started');
+  });
+}
+startIncidentListener();
+
+// ─── Rate limiters ───────────────────────────────────────────
 const ingestLimiter = rateLimit({
   windowMs: 1000,
   max: 10,
   message: { status: 'error', message: 'Rate limit exceeded' }
+});
+
+// ─── #10 Rate limit on test endpoint ─────────────────────────
+const testLimiter = rateLimit({
+  windowMs: 60000,
+  max: 20,
+  message: { status: 'error', message: 'Test rate limit exceeded (20/min)' }
 });
 
 function verifyAfricasTalking(req, res, next) {
@@ -92,8 +127,8 @@ app.post('/api/v1/ingest/ushahidi-webhook', ingestLimiter, async (req, res) => {
   return res.status(200).json({ status: 'queued' });
 });
 
-// Test ingest endpoint (under /api for Nginx)
-app.post('/api/test/ingest', async (req, res) => {
+// Test ingest endpoint
+app.post('/api/test/ingest', testLimiter, async (req, res) => {
   const { text, sender, source } = req.body;
   if (!text) return res.status(400).json({ error: 'Missing text' });
   try {
@@ -104,12 +139,10 @@ app.post('/api/test/ingest', async (req, res) => {
   }
 });
 
-// Real incidents API
+// ─── #1 Uses singleton db pool ───────────────────────────────
 app.get('/api/incidents', async (req, res) => {
   try {
-    const { Pool } = require('pg');
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-    const { rows } = await pool.query(
+    const { rows } = await db.query(
       `SELECT id, primary_disaster_type, urgency_level AS urgency,
               geocoded_address, ST_Y(geom_location) AS lat, ST_X(geom_location) AS lon,
               created_at
@@ -125,12 +158,9 @@ app.get('/api/incidents', async (req, res) => {
   }
 });
 
-// Incident detail API
 app.get('/api/incidents/:id', async (req, res) => {
   try {
-    const { Pool } = require('pg');
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-    const { rows } = await pool.query(
+    const { rows } = await db.query(
       `SELECT id, primary_disaster_type, all_disaster_types, urgency_level AS urgency,
               extracted_landmark, extracted_location_raw, geocoded_address,
               ST_Y(geom_location) AS lat, ST_X(geom_location) AS lon,
@@ -145,6 +175,31 @@ app.get('/api/incidents/:id', async (req, res) => {
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// ─── #7 Dead letter queue API ────────────────────────────────
+app.get('/api/admin/dead-letter', async (req, res) => {
+  try {
+    const entries = await redis.xrange('emergency:feed:dead', '-', '+', 'COUNT', 50);
+    const parsed = entries.map(([id, fields]) => ({
+      id,
+      data: JSON.parse(fields.data || '{}'),
+      error: fields.error || '',
+    }));
+    res.json(parsed);
+  } catch (e) {
+    console.error(e);
+    res.json([]);
+  }
+});
+
+app.delete('/api/admin/dead-letter/:id', async (req, res) => {
+  try {
+    await redis.xdel('emergency:feed:dead', req.params.id);
+    res.json({ status: 'deleted' });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
   }
 });
 

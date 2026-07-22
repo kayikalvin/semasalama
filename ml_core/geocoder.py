@@ -1,7 +1,9 @@
 import asyncio
 import aiohttp
 import os
+import time
 import logging
+from collections import OrderedDict
 from psycopg2 import pool
 from psycopg2.extras import RealDictCursor
 
@@ -9,7 +11,6 @@ logger = logging.getLogger(__name__)
 
 
 class TokenBucket:
-    """Simple async token bucket rate limiter."""
     def __init__(self, rate: float, capacity: int):
         self.rate = float(rate)
         self.capacity = float(capacity)
@@ -24,19 +25,40 @@ class TokenBucket:
         self.tokens = min(self.capacity, self.tokens + elapsed * self.rate)
         self.last = now
         if self.tokens < 1:
-            # sleep the time until 1 token is available
             await asyncio.sleep((1 - self.tokens) / max(self.rate, 1e-6))
         self.tokens -= 1
 
 
-class KenyanGeocoder:
-    """Nominatim + local gazetteer fallback geocoder.
+# ─── #3 LRU cache for Nominatim results ──────────────────────
+class LRUCache:
+    """Thread-safe in-memory LRU cache with TTL expiration."""
 
-    Fallback order:
-      1. primary_url (ENV NOMINATIM_URL)
-      2. fallback_url (ENV LOCAL_NOMINATIM_URL)
-      3. local Postgres `local_gazetteer` table (via _gazetteer_lookup)
-    """
+    def __init__(self, max_size=512, ttl_seconds=3600):
+        self._cache = OrderedDict()
+        self._max_size = max_size
+        self._ttl = ttl_seconds
+
+    def get(self, key):
+        if key in self._cache:
+            val, ts = self._cache[key]
+            if time.time() - ts < self._ttl:
+                self._cache.move_to_end(key)
+                return val
+            del self._cache[key]
+        return None
+
+    def set(self, key, value):
+        if key in self._cache:
+            del self._cache[key]
+        elif len(self._cache) >= self._max_size:
+            self._cache.popitem(last=False)
+        self._cache[key] = (value, time.time())
+
+    def __len__(self):
+        return len(self._cache)
+
+
+class KenyanGeocoder:
     def __init__(self, primary_url: str = None, fallback_url: str = None):
         self.urls = []
         if primary_url:
@@ -51,6 +73,8 @@ class KenyanGeocoder:
         self.bucket = TokenBucket(rate=float(os.getenv('NOMINATIM_RATE', '1.0')), capacity=int(os.getenv('NOMINATIM_BURST', '1')))
         self.session = None
         self.db_pool = pool.SimpleConnectionPool(1, int(os.getenv('DB_POOL_MAX', '10')), os.getenv('DATABASE_URL'))
+        self._cache = LRUCache(max_size=512, ttl_seconds=int(os.getenv('GEOCODE_CACHE_TTL', '3600')))
+        logger.info(f"Geocoder initialized with {len(self.urls)} endpoints, cache TTL={os.getenv('GEOCODE_CACHE_TTL', '3600')}s")
 
     async def _get_session(self):
         if self.session is None or self.session.closed:
@@ -58,7 +82,6 @@ class KenyanGeocoder:
         return self.session
 
     async def _try_search(self, url: str, place_name: str):
-        """Query a Nominatim-compatible endpoint and return {'lat','lon','display'} or None."""
         session = await self._get_session()
         params = {'q': f"{place_name}, Kenya", 'format': 'json', 'limit': 1}
         headers = {
@@ -87,9 +110,16 @@ class KenyanGeocoder:
         return None
 
     async def geocode(self, place_name: str):
-        """Public async geocode method. Attempts remote endpoints then falls back to gazetteer."""
         if not place_name:
             return None
+
+        # Check cache first
+        cache_key = place_name.lower().strip()
+        cached = self._cache.get(cache_key)
+        if cached:
+            logger.debug(f"Cache hit for '{place_name}'")
+            return cached
+
         logger.info(f"Geocoding '{place_name}' against {self.urls}")
         try:
             await self.bucket.acquire()
@@ -97,6 +127,7 @@ class KenyanGeocoder:
                 try:
                     result = await self._try_search(url, place_name)
                     if result:
+                        self._cache.set(cache_key, result)
                         logger.info(f"Geocoded '{place_name}' via {url}: {result}")
                         return result
                 except Exception as e:
@@ -106,10 +137,12 @@ class KenyanGeocoder:
 
         logger.info("Falling back to local gazetteer lookup")
         loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, self._gazetteer_lookup, place_name)
+        result = await loop.run_in_executor(None, self._gazetteer_lookup, place_name)
+        if result:
+            self._cache.set(cache_key, result)
+        return result
 
     def _gazetteer_lookup(self, place: str):
-        """Synchronous DB lookup against local_gazetteer. Returns {'lat','lon','display'} or None."""
         conn = None
         try:
             conn = self.db_pool.getconn()

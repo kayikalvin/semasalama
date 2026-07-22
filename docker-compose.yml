@@ -69,14 +69,21 @@ services:
       AT_API_KEY: ${AT_API_KEY}
       USE_DUMMY_NLP: ${USE_DUMMY_NLP}
       TRANSFORMERS_CACHE: /app/.cache
+      HEALTH_PORT: 8080
 
     volumes:
-      - ./models:/app/models:ro   # fine-tuned NLP models/local model
-      - hf_cache:/app/.cache   # cache for Hugging Face models
+      - ./models:/app/models:ro
+      - hf_cache:/app/.cache
     depends_on:
       queue_broker: { condition: service_healthy }
       datastore: { condition: service_healthy }
       nominatim: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/health')\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
     networks:
       - semasalama_net
     restart: unless-stopped

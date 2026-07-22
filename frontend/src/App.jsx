@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, lazy, Suspense } from 'react';
 import { io } from 'socket.io-client';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
@@ -18,7 +18,11 @@ import {
   PanelLeftOpen,
   ChevronUp,
   ChevronDown,
+  Settings,
 } from 'lucide-react';
+
+// ─── #4 Code splitting — lazy load admin panel ────────────────
+const DeadLetterAdmin = lazy(() => import('./DeadLetterAdmin'));
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -117,6 +121,7 @@ export default function App() {
   const [selectedIncident, setSelectedIncident] = useState(null);
   const [focusIncident, setFocusIncident] = useState(null);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [showAdmin, setShowAdmin] = useState(false);
 
   useEffect(() => {
     fetchIncidents();
@@ -168,8 +173,15 @@ export default function App() {
           <StatCard icon={Radio} label="Total" value={totalToday} color="text-gray-400" />
         </div>
 
-        {/* Right — live badge */}
-        <div className="flex items-center gap-3">
+        {/* Right — live badge + admin */}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowAdmin(true)}
+            className="p-2 rounded-lg hover:bg-white/5 text-gray-500 hover:text-gray-300 transition-colors"
+            title="Dead Letter Queue"
+          >
+            <Settings size={15} />
+          </button>
           <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-green-500/10 border border-green-500/20">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
@@ -332,6 +344,19 @@ export default function App() {
           </div>
         </div>
       </div>
+
+      {/* ─── #4 Code-split admin modal ─── */}
+      <AnimatePresence>
+        {showAdmin && (
+          <Suspense fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
+              <div className="text-gray-400 text-sm">Loading...</div>
+            </div>
+          }>
+            <DeadLetterAdmin onClose={() => setShowAdmin(false)} />
+          </Suspense>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
