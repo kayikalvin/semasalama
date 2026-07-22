@@ -11,12 +11,9 @@ import IncidentDetail from './IncidentDetail';
 import {
   Shield,
   Radio,
-  Menu,
-  X,
   Zap,
   AlertTriangle,
   Waves,
-  Flame,
 } from 'lucide-react';
 
 delete L.Icon.Default.prototype._getIconUrl;
@@ -115,7 +112,6 @@ export default function App() {
   } = useIncidentStore();
   const [selectedIncident, setSelectedIncident] = useState(null);
   const [focusIncident, setFocusIncident] = useState(null);
-  const [panelOpen, setPanelOpen] = useState(true);
 
   useEffect(() => {
     fetchIncidents();
@@ -139,30 +135,20 @@ export default function App() {
       {/* ─── Header ─── */}
       <header className="glass border-b border-white/5 px-3 sm:px-5 py-2.5 flex items-center justify-between shrink-0 z-30 relative">
         {/* Left */}
-        <div className="flex items-center gap-3">
-          <button
-            className="lg:hidden text-gray-400 hover:text-white p-1.5 -ml-1 rounded-lg hover:bg-white/5 transition-colors"
-            onClick={() => setPanelOpen(!panelOpen)}
-          >
-            {panelOpen ? <X size={18} /> : <Menu size={18} />}
-          </button>
-
-          <div className="flex items-center gap-2.5">
-            <div className="relative">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-red-500 to-red-600 flex items-center justify-center shadow-lg shadow-red-500/20">
-                <Shield size={17} className="text-white" strokeWidth={2.5} />
-              </div>
-              <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-green-500 border-2 border-[#030712]" />
+        <div className="flex items-center gap-2.5">
+          <div className="relative">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-red-500 to-red-600 flex items-center justify-center shadow-lg shadow-red-500/20">
+              <Shield size={17} className="text-white" strokeWidth={2.5} />
             </div>
-            <div className="hidden sm:block">
-              <h1 className="text-[15px] font-bold tracking-tight leading-none gradient-text">
-                Sema-Salama
-              </h1>
-              <p className="text-[10px] text-gray-500 mt-0.5">
-                Real-time crisis intelligence
-              </p>
-            </div>
-            <h1 className="sm:hidden text-sm font-bold gradient-text">SS</h1>
+            <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-green-500 border-2 border-[#030712]" />
+          </div>
+          <div>
+            <h1 className="text-[15px] font-bold tracking-tight leading-none gradient-text">
+              Sema-Salama
+            </h1>
+            <p className="text-[10px] text-gray-500 mt-0.5 hidden sm:block">
+              Real-time crisis intelligence
+            </p>
           </div>
         </div>
 
@@ -205,9 +191,9 @@ export default function App() {
       </header>
 
       {/* ─── Body ─── */}
-      <div className="flex flex-1 min-h-0 relative">
-        {/* Map */}
-        <div className="flex-1 relative">
+      <div className="flex flex-col lg:flex-row flex-1 min-h-0 relative">
+        {/* Map — takes half on mobile, full minus panel on desktop */}
+        <div className="h-[45vh] lg:h-auto lg:flex-1 relative">
           <MapContainer
             center={[-1.2921, 36.8219]}
             zoom={7}
@@ -261,19 +247,19 @@ export default function App() {
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            className="absolute bottom-4 left-3 sm:left-4 glass rounded-xl px-3.5 py-3 z-[1000] shadow-xl"
+            className="absolute bottom-3 left-3 glass rounded-xl px-3 py-2.5 z-[1000] shadow-xl"
           >
-            <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">
+            <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">
               Legend
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               {Object.entries(urgencyConfig).map(([key, cfg]) => (
                 <div key={key} className="flex items-center gap-2">
                   <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ background: cfg.color, boxShadow: `0 0 8px ${cfg.color}60` }}
+                    className="w-2 h-2 rounded-full"
+                    style={{ background: cfg.color, boxShadow: `0 0 6px ${cfg.color}60` }}
                   />
-                  <span className="text-[11px] text-gray-400 capitalize">
+                  <span className="text-[10px] text-gray-400 capitalize">
                     {key.toLowerCase()}
                   </span>
                 </div>
@@ -300,9 +286,8 @@ export default function App() {
           </AnimatePresence>
         </div>
 
-        {/* ─── Side Panel ─── */}
-        {/* Desktop: always visible static sidebar */}
-        <div className="hidden lg:flex w-[340px] border-l border-white/5 flex-col shrink-0">
+        {/* Panel — bottom half on mobile, right sidebar on desktop */}
+        <div className="flex-1 lg:w-[340px] lg:shrink-0 lg:border-l border-white/5 flex flex-col min-h-0 bg-gray-950">
           <IncidentPanel
             onSelectIncident={(inc) => {
               setSelectedIncident(inc);
@@ -310,36 +295,6 @@ export default function App() {
             }}
           />
         </div>
-
-        {/* Mobile: slide-in overlay panel */}
-        <AnimatePresence>
-          {panelOpen && (
-            <>
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 bg-black/60 backdrop-blur-sm z-20 lg:hidden"
-                onClick={() => setPanelOpen(false)}
-              />
-              <motion.div
-                initial={{ x: '100%' }}
-                animate={{ x: 0 }}
-                exit={{ x: '100%' }}
-                transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-                className="fixed inset-y-0 right-0 top-0 w-[85vw] sm:w-[360px] bg-gray-950 border-l border-white/5 flex flex-col shrink-0 z-30 pt-[49px] shadow-2xl lg:hidden"
-              >
-                <IncidentPanel
-                  onSelectIncident={(inc) => {
-                    setSelectedIncident(inc);
-                    setFocusIncident(inc);
-                    setPanelOpen(false);
-                  }}
-                />
-              </motion.div>
-            </>
-          )}
-        </AnimatePresence>
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
-import { motion } from 'framer-motion';
+import { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import useIncidentStore from './store';
 import {
   Droplets,
@@ -11,31 +12,30 @@ import {
   MapPin,
   Filter,
   Activity,
-  ChevronRight,
+  ChevronDown,
+  Crosshair,
+  Navigation,
 } from 'lucide-react';
-
-const urgencyColor = {
-  CRITICAL: 'border-red-500/30',
-  MEDIUM: 'border-amber-500/30',
-  LOW: 'border-blue-500/30',
-};
 
 const urgencyBg = {
   CRITICAL: 'bg-red-500/8',
   MEDIUM: 'bg-amber-500/8',
   LOW: 'bg-blue-500/8',
 };
-
 const urgencyText = {
   CRITICAL: 'text-red-400',
   MEDIUM: 'text-amber-400',
   LOW: 'text-blue-400',
 };
-
 const urgencyDot = {
   CRITICAL: 'bg-red-500',
   MEDIUM: 'bg-amber-500',
   LOW: 'bg-blue-500',
+};
+const urgencyBorder = {
+  CRITICAL: 'border-red-500/25',
+  MEDIUM: 'border-amber-500/25',
+  LOW: 'border-blue-500/25',
 };
 
 const disasterIcon = {
@@ -46,7 +46,6 @@ const disasterIcon = {
   STRUCTURE_COLLAPSE: Building,
   OTHER: AlertTriangle,
 };
-
 const disasterColor = {
   FLOOD: 'text-blue-400 bg-blue-500/10',
   FIRE: 'text-orange-400 bg-orange-500/10',
@@ -61,10 +60,108 @@ function timeAgo(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
   const mins = Math.floor(diff / 60000);
   if (mins < 1) return 'now';
-  if (mins < 60) return `${mins}m`;
+  if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h`;
-  return `${Math.floor(hrs / 24)}d`;
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+function IncidentCard({ inc, onSelect }) {
+  const [expanded, setExpanded] = useState(false);
+  const Icon = disasterIcon[inc.primary_disaster_type] || AlertTriangle;
+  const iconCls = disasterColor[inc.primary_disaster_type] || 'text-gray-400 bg-gray-500/10';
+
+  return (
+    <div
+      className={`rounded-xl border transition-all duration-200 bg-white/[0.02] hover:bg-white/[0.04] ${urgencyBorder[inc.urgency] || 'border-white/5'}`}
+    >
+      {/* Collapsed header — always visible */}
+      <button
+        onClick={() => {
+          setExpanded(!expanded);
+          onSelect?.(inc);
+        }}
+        className="w-full text-left p-3 flex items-start gap-3"
+      >
+        <div className={`p-2 rounded-lg shrink-0 ${iconCls}`}>
+          <Icon size={14} />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-semibold text-white truncate">
+              {inc.primary_disaster_type?.replace(/_/g, ' ')}
+            </span>
+            <ChevronDown
+              size={14}
+              className={`text-gray-600 shrink-0 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+            />
+          </div>
+          <div className="flex items-center gap-2 mt-1">
+            <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md ${urgencyBg[inc.urgency]} ${urgencyText[inc.urgency]}`}>
+              <span className={`w-1 h-1 rounded-full ${urgencyDot[inc.urgency]}`} />
+              {inc.urgency}
+            </span>
+            <div className="flex items-center gap-1 text-gray-600">
+              <Clock size={9} />
+              <span className="text-[10px]">{timeAgo(inc.created_at)}</span>
+            </div>
+          </div>
+        </div>
+      </button>
+
+      {/* Expanded details */}
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: 'easeInOut' }}
+            className="overflow-hidden"
+          >
+            <div className="px-3 pb-3 pt-0 space-y-2.5 border-t border-white/5 ml-[46px]">
+              {/* Location */}
+              <div className="flex items-start gap-1.5 pt-2.5">
+                <MapPin size={10} className="text-gray-600 mt-0.5 shrink-0" />
+                <span className="text-[11px] text-gray-400 leading-relaxed">
+                  {inc.geocoded_address || 'Locating...'}
+                </span>
+              </div>
+
+              {/* Coordinates */}
+              {inc.lat && inc.lon && (
+                <div className="flex items-center gap-1.5">
+                  <Crosshair size={10} className="text-gray-700 shrink-0" />
+                  <span className="text-[10px] text-gray-600 font-mono">
+                    {inc.lat.toFixed(5)}, {inc.lon.toFixed(5)}
+                  </span>
+                </div>
+              )}
+
+              {/* Time */}
+              <div className="flex items-center gap-1.5">
+                <Clock size={10} className="text-gray-700 shrink-0" />
+                <span className="text-[10px] text-gray-500">
+                  {inc.created_at ? new Date(inc.created_at).toLocaleString() : ''}
+                </span>
+              </div>
+
+              {/* Quick action */}
+              <a
+                href={`https://www.openstreetmap.org/?mlat=${inc.lat}&mlon=${inc.lon}#map=15/${inc.lat}/${inc.lon}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-[10px] font-medium text-gray-500 hover:text-white px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/5 transition-all"
+              >
+                <Navigation size={10} />
+                Open in map
+              </a>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 }
 
 export default function IncidentPanel({ onSelectIncident }) {
@@ -85,7 +182,7 @@ export default function IncidentPanel({ onSelectIncident }) {
   return (
     <div className="flex flex-col h-full overflow-hidden bg-gray-950">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-white/5 flex items-center justify-between shrink-0">
+      <div className="px-4 py-2.5 border-b border-white/5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
           <Activity size={13} className="text-gray-500" />
           <span className="text-[12px] font-semibold text-gray-300 tracking-wide">
@@ -98,7 +195,7 @@ export default function IncidentPanel({ onSelectIncident }) {
       </div>
 
       {/* Filters */}
-      <div className="px-4 py-3 border-b border-white/5 space-y-2.5 shrink-0">
+      <div className="px-4 py-2.5 border-b border-white/5 space-y-2 shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <Filter size={10} className="text-gray-600" />
@@ -128,7 +225,7 @@ export default function IncidentPanel({ onSelectIncident }) {
                 flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-lg border transition-all duration-200
                 ${
                   filterUrgency === u
-                    ? `${urgencyBg[u]} ${urgencyColor[u]} ${urgencyText[u]}`
+                    ? `${urgencyBg[u]} ${urgencyBorder[u]} ${urgencyText[u]}`
                     : 'border-white/5 text-gray-500 hover:border-white/10 hover:text-gray-400'
                 }
               `}
@@ -155,73 +252,28 @@ export default function IncidentPanel({ onSelectIncident }) {
       </div>
 
       {/* List */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
         {filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 px-6 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center mb-3">
-              <Activity size={20} className="text-gray-700" />
+          <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
+            <div className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center mb-2">
+              <Activity size={18} className="text-gray-700" />
             </div>
-            <p className="text-gray-500 text-sm font-medium">No incidents</p>
-            <p className="text-gray-600 text-xs mt-1 leading-relaxed">
-              Emergency reports will appear here
-              <br />
-              as they are processed
+            <p className="text-gray-500 text-[13px] font-medium">No incidents</p>
+            <p className="text-gray-600 text-[11px] mt-1">
+              Emergency reports appear here as they arrive
             </p>
           </div>
         ) : (
-          <div className="p-2 space-y-1">
-            {filtered.map((inc, idx) => {
-              const Icon = disasterIcon[inc.primary_disaster_type] || AlertTriangle;
-              const iconCls = disasterColor[inc.primary_disaster_type] || 'text-gray-400 bg-gray-500/10';
-
-              return (
-                <motion.button
-                  key={inc.id}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.2, delay: Math.min(idx * 0.03, 0.3) }}
-                  onClick={() => onSelectIncident?.(inc)}
-                  className={`
-                    w-full text-left rounded-xl p-3 border transition-all duration-200
-                    hover:bg-white/[0.03] hover:border-white/10
-                    active:scale-[0.98]
-                    ${urgencyColor[inc.urgency] || 'border-white/5'}
-                    bg-white/[0.01]
-                  `}
-                >
-                  <div className="flex items-start gap-3">
-                    <div className={`p-2 rounded-lg shrink-0 ${iconCls}`}>
-                      <Icon size={14} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] font-semibold text-white truncate">
-                          {inc.primary_disaster_type?.replace(/_/g, ' ')}
-                        </span>
-                        <ChevronRight size={14} className="text-gray-700 shrink-0" />
-                      </div>
-                      <div className="flex items-center gap-1.5 mt-1">
-                        <MapPin size={10} className="text-gray-600 shrink-0" />
-                        <span className="text-[11px] text-gray-500 truncate">
-                          {inc.geocoded_address || 'Locating...'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 mt-2">
-                        <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md ${urgencyBg[inc.urgency]} ${urgencyText[inc.urgency]}`}>
-                          <span className={`w-1 h-1 rounded-full ${urgencyDot[inc.urgency]}`} />
-                          {inc.urgency}
-                        </span>
-                        <div className="flex items-center gap-1 text-gray-600">
-                          <Clock size={9} />
-                          <span className="text-[10px]">{timeAgo(inc.created_at)}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </motion.button>
-              );
-            })}
-          </div>
+          filtered.map((inc, idx) => (
+            <motion.div
+              key={inc.id}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.15, delay: Math.min(idx * 0.03, 0.3) }}
+            >
+              <IncidentCard inc={inc} onSelect={onSelectIncident} />
+            </motion.div>
+          ))
         )}
       </div>
     </div>
