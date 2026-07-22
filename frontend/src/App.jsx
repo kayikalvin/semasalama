@@ -48,12 +48,21 @@ function createMarkerIcon(urgency) {
 
 const socket = io();
 
-function MapEvents({ onSelectIncident }) {
+function MapEvents({ onSelectIncident, focusIncident }) {
   const map = useMap();
   useEffect(() => {
     map.on('click', () => onSelectIncident(null));
     return () => map.off('click');
   }, [map, onSelectIncident]);
+
+  useEffect(() => {
+    if (focusIncident && focusIncident.lat && focusIncident.lon) {
+      map.flyTo([focusIncident.lat, focusIncident.lon], 14, {
+        duration: 1.2,
+      });
+    }
+  }, [focusIncident, map]);
+
   return null;
 }
 
@@ -66,6 +75,7 @@ function App() {
     filterDisaster,
   } = useIncidentStore();
   const [selectedIncident, setSelectedIncident] = useState(null);
+  const [focusIncident, setFocusIncident] = useState(null);
   const [panelOpen, setPanelOpen] = useState(true);
 
   useEffect(() => {
@@ -153,7 +163,7 @@ function App() {
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
-            <MapEvents onSelectIncident={setSelectedIncident} />
+            <MapEvents onSelectIncident={setSelectedIncident} focusIncident={focusIncident} />
             {filtered.map((inc) => (
               <Marker
                 key={inc.id}
@@ -227,7 +237,13 @@ function App() {
             pt-[45px] lg:pt-0
           `}
         >
-          <IncidentPanel onSelectIncident={setSelectedIncident} />
+          <IncidentPanel
+            onSelectIncident={(inc) => {
+              setSelectedIncident(inc);
+              setFocusIncident(inc);
+              setPanelOpen(false);
+            }}
+          />
         </div>
 
         {/* Backdrop for mobile panel */}
