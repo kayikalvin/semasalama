@@ -16,6 +16,8 @@ import {
   Waves,
   PanelLeftClose,
   PanelLeftOpen,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react';
 
 delete L.Icon.Default.prototype._getIconUrl;
@@ -194,9 +196,9 @@ export default function App() {
       </header>
 
       {/* ─── Body ─── */}
-      <div className="flex flex-col lg:flex-row flex-1 min-h-0 relative">
-        {/* Map */}
-        <div className={`${panelCollapsed ? 'absolute inset-0' : 'h-[45vh] lg:h-auto lg:flex-1 relative'} transition-all duration-300`}>
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row relative">
+        {/* Map — flex-1 always takes remaining space */}
+        <div className="flex-1 min-h-0 min-w-0 relative">
           <MapContainer
             center={[-1.2921, 36.8219]}
             zoom={7}
@@ -270,17 +272,27 @@ export default function App() {
             </div>
           </motion.div>
 
-          {/* Toggle panel button — floating on map */}
+          {/* Toggle button — top right on map */}
           <button
             onClick={() => setPanelCollapsed(!panelCollapsed)}
             className="absolute top-3 right-3 z-[1000] glass rounded-lg p-2 hover:bg-white/10 transition-colors shadow-lg"
             title={panelCollapsed ? 'Show panel' : 'Hide panel'}
           >
-            {panelCollapsed ? (
-              <PanelLeftOpen size={16} className="text-gray-400" />
-            ) : (
-              <PanelLeftClose size={16} className="text-gray-400" />
-            )}
+            {/* Desktop: side panel icons. Mobile: up/down chevron */}
+            <span className="hidden lg:block">
+              {panelCollapsed ? (
+                <PanelLeftOpen size={16} className="text-gray-400" />
+              ) : (
+                <PanelLeftClose size={16} className="text-gray-400" />
+              )}
+            </span>
+            <span className="lg:hidden">
+              {panelCollapsed ? (
+                <ChevronUp size={16} className="text-gray-400" />
+              ) : (
+                <ChevronDown size={16} className="text-gray-400" />
+              )}
+            </span>
           </button>
 
           {/* Detail overlay */}
@@ -302,21 +314,23 @@ export default function App() {
           </AnimatePresence>
         </div>
 
-        {/* Panel */}
-        {!panelCollapsed && (
-          <motion.div
-            initial={false}
-            animate={{ width: 'auto', opacity: 1 }}
-            className="flex-1 lg:w-[340px] lg:shrink-0 lg:border-l border-white/5 flex flex-col min-h-0 bg-gray-950"
-          >
+        {/* Panel — animated collapse, never unmounts */}
+        <div
+          className="shrink-0 bg-gray-950 lg:border-l border-white/5 overflow-hidden transition-[height,width] duration-300 ease-in-out flex flex-col min-h-0"
+          style={{
+            height: panelCollapsed ? 0 : undefined,
+            width: panelCollapsed ? 0 : undefined,
+          }}
+        >
+          <div className="h-[50vh] lg:h-full lg:w-[340px] flex flex-col min-h-0">
             <IncidentPanel
               onSelectIncident={(inc) => {
                 setSelectedIncident(inc);
                 setFocusIncident(inc);
               }}
             />
-          </motion.div>
-        )}
+          </div>
+        </div>
       </div>
     </div>
   );
