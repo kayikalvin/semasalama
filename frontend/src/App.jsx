@@ -196,7 +196,7 @@ export default function App() {
       {/* ─── Body ─── */}
       <div className="flex flex-col lg:flex-row flex-1 min-h-0 relative">
         {/* Map */}
-        <div className={`${panelCollapsed ? 'h-full' : 'h-[45vh]'} lg:h-auto lg:flex-1 relative transition-all duration-300`}>
+        <div className={`${panelCollapsed ? 'absolute inset-0' : 'h-[45vh] lg:h-auto lg:flex-1 relative'} transition-all duration-300`}>
           <MapContainer
             center={[-1.2921, 36.8219]}
             zoom={7}
