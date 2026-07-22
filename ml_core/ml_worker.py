@@ -87,7 +87,7 @@ def publish_new_incident(incident):
 
 def init_consumer_group():
     try:
-        redis_conn.xgroup_create(STREAM_KEY, GROUP_NAME, id='0', mkstream=True)
+        redis_conn.xgroup_create(STREAM_KEY, GROUP_NAME, '0', mkstream=True)
     except Exception:
         pass
 

@@ -38,7 +38,7 @@ const INC_CONSUMER = `gateway-${process.pid}`;
 
 async function initIncidentStream() {
   try {
-    await redis.xgroup_create(INCIDENT_STREAM, INC_GROUP, id='0', mkstream:true);
+    await redis.xgroup_create(INCIDENT_STREAM, INC_GROUP, '0', { mkstream: true });
   } catch (e) { /* group exists */ }
 }
 
