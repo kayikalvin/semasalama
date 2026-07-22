@@ -14,6 +14,8 @@ import {
   Zap,
   AlertTriangle,
   Waves,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 
 delete L.Icon.Default.prototype._getIconUrl;
@@ -112,6 +114,7 @@ export default function App() {
   } = useIncidentStore();
   const [selectedIncident, setSelectedIncident] = useState(null);
   const [focusIncident, setFocusIncident] = useState(null);
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
 
   useEffect(() => {
     fetchIncidents();
@@ -192,8 +195,8 @@ export default function App() {
 
       {/* ─── Body ─── */}
       <div className="flex flex-col lg:flex-row flex-1 min-h-0 relative">
-        {/* Map — takes half on mobile, full minus panel on desktop */}
-        <div className="h-[45vh] lg:h-auto lg:flex-1 relative">
+        {/* Map */}
+        <div className={`${panelCollapsed ? 'h-full' : 'h-[45vh]'} lg:h-auto lg:flex-1 relative transition-all duration-300`}>
           <MapContainer
             center={[-1.2921, 36.8219]}
             zoom={7}
@@ -267,6 +270,19 @@ export default function App() {
             </div>
           </motion.div>
 
+          {/* Toggle panel button — floating on map */}
+          <button
+            onClick={() => setPanelCollapsed(!panelCollapsed)}
+            className="absolute top-3 right-3 z-[1000] glass rounded-lg p-2 hover:bg-white/10 transition-colors shadow-lg"
+            title={panelCollapsed ? 'Show panel' : 'Hide panel'}
+          >
+            {panelCollapsed ? (
+              <PanelLeftOpen size={16} className="text-gray-400" />
+            ) : (
+              <PanelLeftClose size={16} className="text-gray-400" />
+            )}
+          </button>
+
           {/* Detail overlay */}
           <AnimatePresence>
             {selectedIncident && (
@@ -286,15 +302,21 @@ export default function App() {
           </AnimatePresence>
         </div>
 
-        {/* Panel — bottom half on mobile, right sidebar on desktop */}
-        <div className="flex-1 lg:w-[340px] lg:shrink-0 lg:border-l border-white/5 flex flex-col min-h-0 bg-gray-950">
-          <IncidentPanel
-            onSelectIncident={(inc) => {
-              setSelectedIncident(inc);
-              setFocusIncident(inc);
-            }}
-          />
-        </div>
+        {/* Panel */}
+        {!panelCollapsed && (
+          <motion.div
+            initial={false}
+            animate={{ width: 'auto', opacity: 1 }}
+            className="flex-1 lg:w-[340px] lg:shrink-0 lg:border-l border-white/5 flex flex-col min-h-0 bg-gray-950"
+          >
+            <IncidentPanel
+              onSelectIncident={(inc) => {
+                setSelectedIncident(inc);
+                setFocusIncident(inc);
+              }}
+            />
+          </motion.div>
+        )}
       </div>
     </div>
   );
