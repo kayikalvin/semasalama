@@ -300,12 +300,21 @@ app.post('/api/responders', requireAuth, async (req, res) => {
   const { organization, contact_info, notification_prefs, operational_bounds } = req.body;
   if (!organization) return res.status(400).json({ error: 'Missing organization' });
   try {
-    const { rows } = await db.query(
-      `INSERT INTO responders (organization, contact_info, notification_prefs, operational_bounds)
-       VALUES ($1, $2, $3, ST_GeomFromGeoJSON($4))
-       RETURNING id, organization, contact_info, notification_prefs, active, created_at`,
-      [organization, JSON.stringify(contact_info || {}), JSON.stringify(notification_prefs || { sms: true, email: false }), operational_bounds || null]
-    );
+    const contactJson = contact_info ? (typeof contact_info === 'string' ? contact_info : JSON.stringify(contact_info)) : '{}';
+    const notifJson = notification_prefs ? (typeof notification_prefs === 'string' ? notification_prefs : JSON.stringify(notification_prefs)) : '{"sms":true,"email":false}';
+    let query, params;
+    if (operational_bounds) {
+      query = `INSERT INTO responders (organization, contact_info, notification_prefs, operational_bounds)
+               VALUES ($1, $2::jsonb, $3::jsonb, ST_GeomFromGeoJSON($4::jsonb))
+               RETURNING id, organization, contact_info, notification_prefs, active, created_at`;
+      params = [organization, contactJson, notifJson, JSON.stringify(operational_bounds)];
+    } else {
+      query = `INSERT INTO responders (organization, contact_info, notification_prefs)
+               VALUES ($1, $2::jsonb, $3::jsonb)
+               RETURNING id, organization, contact_info, notification_prefs, active, created_at`;
+      params = [organization, contactJson, notifJson];
+    }
+    const { rows } = await db.query(query, params);
     res.status(201).json(rows[0]);
   } catch (e) {
     console.error(e);
@@ -316,19 +325,23 @@ app.post('/api/responders', requireAuth, async (req, res) => {
 app.put('/api/responders/:id', requireAuth, async (req, res) => {
   const { organization, contact_info, notification_prefs, active, operational_bounds } = req.body;
   try {
-    const contactJson = contact_info ? (typeof contact_info === 'string' ? contact_info : JSON.stringify(contact_info)) : null;
-    const notifJson = notification_prefs ? (typeof notification_prefs === 'string' ? notification_prefs : JSON.stringify(notification_prefs)) : null;
-    const geomParam = operational_bounds ? JSON.stringify(operational_bounds) : null;
+    const setClauses = [];
+    const values = [];
+    let idx = 1;
+
+    if (organization !== undefined) { setClauses.push(`organization = $${idx++}`); values.push(organization); }
+    if (contact_info !== undefined) { setClauses.push(`contact_info = $${idx++}::jsonb`); values.push(typeof contact_info === 'string' ? contact_info : JSON.stringify(contact_info)); }
+    if (notification_prefs !== undefined) { setClauses.push(`notification_prefs = $${idx++}::jsonb`); values.push(typeof notification_prefs === 'string' ? notification_prefs : JSON.stringify(notification_prefs)); }
+    if (active !== undefined) { setClauses.push(`active = $${idx++}`); values.push(active); }
+    if (operational_bounds !== undefined) { setClauses.push(`operational_bounds = ST_GeomFromGeoJSON($${idx}::jsonb)`); values.push(JSON.stringify(operational_bounds)); idx++; }
+
+    if (setClauses.length === 0) return res.status(400).json({ error: 'No fields to update' });
+
+    values.push(req.params.id);
     const { rows } = await db.query(
-      `UPDATE responders
-       SET organization = COALESCE($1, organization),
-           contact_info = COALESCE($2::jsonb, contact_info),
-           notification_prefs = COALESCE($3::jsonb, notification_prefs),
-           active = COALESCE($4, active),
-           operational_bounds = CASE WHEN $5 IS NOT NULL THEN ST_GeomFromGeoJSON($5) ELSE operational_bounds END
-       WHERE id = $6
+      `UPDATE responders SET ${setClauses.join(', ')} WHERE id = $${idx}
        RETURNING id, organization, contact_info, notification_prefs, active, created_at`,
-      [organization, contactJson, notifJson, active, geomParam, req.params.id]
+      values
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
     res.json(rows[0]);
