@@ -124,20 +124,20 @@ function HeatLayer({ points }) {
   return null;
 }
 
-function StatCard({ icon: Icon, label, value, color, pulse }) {
+function StatCard({ icon: Icon, label, value, color, bg, pulse }) {
   return (
-    <div className="flex items-center gap-2.5">
-      <div className={`relative flex items-center justify-center w-7 h-7 rounded-lg ${color}/10`}>
-        <Icon size={14} className={`${color}`} />
+    <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.04]">
+      <div className={`relative flex items-center justify-center w-7 h-7 rounded-lg ${bg}`}>
+        <Icon size={13} className={color} />
         {pulse && (
           <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-red-500">
             <span className="absolute inset-0 rounded-full bg-red-500 animate-ping opacity-75" />
           </span>
         )}
       </div>
-      <div>
-        <div className="text-[13px] font-semibold leading-none text-white">{value}</div>
-        <div className="text-[10px] text-gray-500 mt-0.5">{label}</div>
+      <div className="flex flex-col">
+        <span className="text-[15px] font-bold leading-none text-white tabular-nums">{value}</span>
+        <span className="text-[10px] text-gray-500 mt-0.5 font-medium">{label}</span>
       </div>
     </div>
   );
@@ -191,7 +191,7 @@ export default function App() {
   return (
     <div className="h-screen flex flex-col bg-[#030712] text-gray-100 overflow-hidden">
       {/* ─── Header ─── */}
-      <header className="glass border-b border-white/5 px-3 sm:px-5 py-2.5 flex items-center justify-between shrink-0 z-30 relative">
+      <header className="glass border-b border-white/[0.06] px-3 sm:px-5 py-2.5 flex items-center justify-between shrink-0 z-30 relative">
         {/* Left */}
         <div className="flex items-center gap-2.5">
           <div className="relative">
@@ -211,42 +211,42 @@ export default function App() {
         </div>
 
         {/* Center — stats */}
-        <div className="hidden md:flex items-center gap-5">
-          <StatCard icon={Zap} label="Critical" value={criticalCount} color="text-red-400" pulse={criticalCount > 0} />
-          <div className="w-px h-6 bg-white/5" />
-          <StatCard icon={AlertTriangle} label="Medium" value={mediumCount} color="text-amber-400" />
-          <div className="w-px h-6 bg-white/5" />
-          <StatCard icon={Waves} label="Low" value={lowCount} color="text-blue-400" />
-          <div className="w-px h-6 bg-white/5" />
-          <StatCard icon={Radio} label="Total" value={totalToday} color="text-gray-400" />
+        <div className="hidden md:flex items-center gap-2 px-2 py-1 rounded-2xl bg-white/[0.02] border border-white/[0.04]">
+          <StatCard icon={Zap} label="Critical" value={criticalCount} color="text-red-400" bg="bg-red-500/10" pulse={criticalCount > 0} />
+          <div className="w-px h-8 bg-white/[0.06]" />
+          <StatCard icon={AlertTriangle} label="Medium" value={mediumCount} color="text-amber-400" bg="bg-amber-500/10" />
+          <div className="w-px h-8 bg-white/[0.06]" />
+          <StatCard icon={Waves} label="Low" value={lowCount} color="text-blue-400" bg="bg-blue-500/10" />
+          <div className="w-px h-8 bg-white/[0.06]" />
+          <StatCard icon={Radio} label="Active" value={totalToday} color="text-gray-400" bg="bg-gray-500/10" />
         </div>
 
         {/* Right — live badge + admin */}
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setShowAnalytics(true)}
-            className="p-2 rounded-lg hover:bg-white/5 text-gray-500 hover:text-gray-300 transition-colors"
+            className="p-2 rounded-lg hover:bg-white/[0.05] text-gray-500 hover:text-gray-300 transition-colors"
             title="Analytics"
           >
             <BarChart3 size={15} />
           </button>
           <button
             onClick={() => setShowResponders(true)}
-            className="p-2 rounded-lg hover:bg-white/5 text-gray-500 hover:text-gray-300 transition-colors"
+            className="p-2 rounded-lg hover:bg-white/[0.05] text-gray-500 hover:text-gray-300 transition-colors"
             title="Responders"
           >
             <Users size={15} />
           </button>
           <button
             onClick={() => setShowAdmin(true)}
-            className="p-2 rounded-lg hover:bg-white/5 text-gray-500 hover:text-gray-300 transition-colors"
+            className="p-2 rounded-lg hover:bg-white/[0.05] text-gray-500 hover:text-gray-300 transition-colors"
             title="Dead Letter Queue"
           >
             <Settings size={15} />
           </button>
           <button
             onClick={() => setShowResolved(!showResolved)}
-            className={`px-2.5 py-1.5 rounded-lg text-[10px] font-medium transition-colors ${showResolved ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20' : 'hover:bg-white/5 text-gray-500 hover:text-gray-300'}`}
+            className={`px-2.5 py-1.5 rounded-lg text-[10px] font-medium transition-colors ${showResolved ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'hover:bg-white/[0.05] text-gray-500 hover:text-gray-300 border border-transparent'}`}
             title={showResolved ? 'Hide resolved incidents' : 'Show resolved incidents'}
           >
             {showResolved ? 'Resolved ON' : 'Resolved OFF'}
@@ -259,16 +259,16 @@ export default function App() {
             <span className="text-[11px] font-medium text-green-400">LIVE</span>
           </div>
           {/* Mobile stats */}
-          <div className="flex md:hidden items-center gap-2">
-            <span className="flex items-center gap-1 text-[11px]">
+          <div className="flex md:hidden items-center gap-1.5">
+            <span className="flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-red-500/10">
               <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-              <span className="text-red-400 font-medium">{criticalCount}</span>
+              <span className="text-red-400">{criticalCount}</span>
             </span>
-            <span className="flex items-center gap-1 text-[11px]">
+            <span className="flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-amber-500/10">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
               <span className="text-amber-400">{mediumCount}</span>
             </span>
-            <span className="flex items-center gap-1 text-[11px]">
+            <span className="flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-blue-500/10">
               <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
               <span className="text-blue-400">{lowCount}</span>
             </span>
@@ -370,7 +370,7 @@ export default function App() {
               <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">
                 Legend
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 {Object.entries(urgencyConfig).map(([key, cfg]) => (
                   <div key={key} className="flex items-center gap-2">
                     <span
@@ -382,6 +382,10 @@ export default function App() {
                     </span>
                   </div>
                 ))}
+                <div className="flex items-center gap-2 pt-1 border-t border-white/[0.06]">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  <span className="text-[10px] text-gray-400">Resolved</span>
+                </div>
               </div>
             </motion.div>
           </div>
@@ -430,7 +434,7 @@ export default function App() {
 
         {/* Panel — animated collapse, never unmounts */}
         <div
-          className="shrink-0 bg-gray-950 lg:border-l border-white/5 overflow-hidden transition-[height,width] duration-300 ease-in-out flex flex-col min-h-0"
+          className="shrink-0 bg-gray-950 lg:border-l border-white/[0.06] overflow-hidden transition-[height,width] duration-300 ease-in-out flex flex-col min-h-0"
           style={{
             height: panelCollapsed ? 0 : undefined,
             width: panelCollapsed ? 0 : undefined,

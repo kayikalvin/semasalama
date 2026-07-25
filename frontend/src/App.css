@@ -2,7 +2,7 @@
 
 :root {
   --glass-bg: rgba(15, 23, 42, 0.75);
-  --glass-border: rgba(148, 163, 184, 0.08);
+  --glass-border: rgba(148, 163, 184, 0.06);
   --glass-hover: rgba(30, 41, 59, 0.6);
   --accent-red: #ef4444;
   --accent-amber: #f59e0b;
@@ -37,11 +37,11 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.15);
+  background: rgba(148, 163, 184, 0.12);
   border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(148, 163, 184, 0.2);
 }
 
 /* Leaflet overrides */
@@ -54,9 +54,9 @@ body {
   color: #e2e8f0 !important;
   border-radius: 12px !important;
   box-shadow:
-    0 0 0 1px rgba(148, 163, 184, 0.1),
+    0 0 0 1px rgba(148, 163, 184, 0.06),
     0 20px 60px rgba(0, 0, 0, 0.5) !important;
-  border: 1px solid rgba(148, 163, 184, 0.08) !important;
+  border: 1px solid rgba(148, 163, 184, 0.06) !important;
   padding: 0 !important;
 }
 .leaflet-popup-content {
@@ -64,7 +64,7 @@ body {
 }
 .leaflet-popup-tip {
   background: rgba(15, 23, 42, 0.95) !important;
-  border: 1px solid rgba(148, 163, 184, 0.08) !important;
+  border: 1px solid rgba(148, 163, 184, 0.06) !important;
   box-shadow: none !important;
 }
 .leaflet-popup-close-button {
@@ -144,8 +144,8 @@ body {
 /* Subtle grid pattern background */
 .bg-grid {
   background-image:
-    linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+    linear-gradient(rgba(148, 163, 184, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.02) 1px, transparent 1px);
   background-size: 40px 40px;
 }
 

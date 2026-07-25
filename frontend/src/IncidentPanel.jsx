@@ -19,9 +19,9 @@ import {
 } from 'lucide-react';
 
 const urgencyBg = {
-  CRITICAL: 'bg-red-500/8',
-  MEDIUM: 'bg-amber-500/8',
-  LOW: 'bg-blue-500/8',
+  CRITICAL: 'bg-red-500/10',
+  MEDIUM: 'bg-amber-500/10',
+  LOW: 'bg-blue-500/10',
 };
 const urgencyText = {
   CRITICAL: 'text-red-400',
@@ -34,9 +34,9 @@ const urgencyDot = {
   LOW: 'bg-blue-500',
 };
 const urgencyBorder = {
-  CRITICAL: 'border-red-500/25',
-  MEDIUM: 'border-amber-500/25',
-  LOW: 'border-blue-500/25',
+  CRITICAL: 'border-red-500/20',
+  MEDIUM: 'border-amber-500/20',
+  LOW: 'border-blue-500/20',
 };
 
 const disasterIcon = {
@@ -74,7 +74,7 @@ function IncidentCard({ inc, onSelect }) {
 
   return (
     <div
-      className={`rounded-xl border transition-all duration-200 bg-white/[0.02] hover:bg-white/[0.04] ${inc.resolved_status ? 'opacity-50 border-emerald-500/15' : urgencyBorder[inc.urgency] || 'border-white/5'}`}
+      className={`rounded-xl border transition-all duration-200 bg-white/[0.02] hover:bg-white/[0.04] ${inc.resolved_status ? 'opacity-50 border-emerald-500/15' : `${urgencyBorder[inc.urgency] || 'border-white/[0.06]'}`}`}
     >
       {/* Collapsed header — always visible */}
       <button
@@ -193,20 +193,20 @@ export default function IncidentPanel({ onSelectIncident }) {
   return (
     <div className="flex flex-col h-full overflow-hidden bg-gray-950">
       {/* Header */}
-      <div className="px-4 py-2.5 border-b border-white/5 flex items-center justify-between shrink-0">
+      <div className="px-4 py-2.5 border-b border-white/[0.06] flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
           <Activity size={13} className="text-gray-500" />
           <span className="text-[12px] font-semibold text-gray-300 tracking-wide">
             Incidents
           </span>
         </div>
-        <span className="text-[10px] font-medium bg-white/5 text-gray-400 px-2 py-0.5 rounded-full">
+        <span className="text-[10px] font-medium bg-white/[0.04] text-gray-400 px-2 py-0.5 rounded-full border border-white/[0.06]">
           {filtered.length}
         </span>
       </div>
 
       {/* Filters */}
-      <div className="px-4 py-2.5 border-b border-white/5 space-y-2 shrink-0">
+      <div className="px-4 py-2.5 border-b border-white/[0.06] space-y-2 shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <Filter size={10} className="text-gray-600" />
@@ -237,7 +237,7 @@ export default function IncidentPanel({ onSelectIncident }) {
                 ${
                   filterUrgency === u
                     ? `${urgencyBg[u]} ${urgencyBorder[u]} ${urgencyText[u]}`
-                    : 'border-white/5 text-gray-500 hover:border-white/10 hover:text-gray-400'
+                    : 'border-white/[0.04] text-gray-500 hover:border-white/10 hover:text-gray-400 bg-white/[0.02]'
                 }
               `}
             >
@@ -250,7 +250,7 @@ export default function IncidentPanel({ onSelectIncident }) {
         <select
           value={filterDisaster || ''}
           onChange={(e) => setFilterDisaster(e.target.value || null)}
-          className="w-full text-[11px] bg-white/5 border border-white/5 rounded-lg px-3 py-2 text-gray-300 focus:outline-none focus:border-white/15 transition-colors cursor-pointer"
+          className="w-full text-[11px] bg-white/[0.03] border border-white/[0.06] rounded-lg px-3 py-2 text-gray-300 focus:outline-none focus:border-white/15 transition-colors cursor-pointer"
         >
           <option value="">All disaster types</option>
           <option value="FLOOD">Flood</option>
@@ -266,7 +266,7 @@ export default function IncidentPanel({ onSelectIncident }) {
       <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
-            <div className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center mb-2">
+            <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/[0.06] flex items-center justify-center mb-2">
               <Activity size={18} className="text-gray-700" />
             </div>
             <p className="text-gray-500 text-[13px] font-medium">No incidents</p>
