@@ -175,6 +175,13 @@ export default function App() {
     return true;
   });
 
+  // Auto-clear selected incident if it's no longer visible
+  useEffect(() => {
+    if (selectedIncident && !filtered.find((f) => f.id === selectedIncident.id)) {
+      setSelectedIncident(null);
+    }
+  }, [filtered, selectedIncident]);
+
   const activeIncidents = incidents.filter((i) => !i.resolved_status);
   const criticalCount = activeIncidents.filter((i) => i.urgency === 'CRITICAL').length;
   const mediumCount = activeIncidents.filter((i) => i.urgency === 'MEDIUM').length;

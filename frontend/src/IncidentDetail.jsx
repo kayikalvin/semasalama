@@ -70,8 +70,14 @@ function generateCoTXml(incident) {
 export default function IncidentDetail({ incident, onClose }) {
   const [copied, setCopied] = useState(false);
   const [resolving, setResolving] = useState(false);
-  const { resolveIncident } = useIncidentStore();
+  const { resolveIncident, incidents } = useIncidentStore();
   if (!incident) return null;
+
+  const liveIncident = incidents.find((i) => i.id === incident.id) || incident;
+  if (liveIncident.resolved_status) {
+    onClose();
+    return null;
+  }
 
   const Icon = disasterIcon[incident.primary_disaster_type] || AlertTriangle;
   const accent = disasterAccent[incident.primary_disaster_type] || 'from-gray-500/20 to-gray-600/5';
