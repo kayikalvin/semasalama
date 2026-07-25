@@ -316,16 +316,19 @@ app.post('/api/responders', requireAuth, async (req, res) => {
 app.put('/api/responders/:id', requireAuth, async (req, res) => {
   const { organization, contact_info, notification_prefs, active, operational_bounds } = req.body;
   try {
+    const contactJson = contact_info ? (typeof contact_info === 'string' ? contact_info : JSON.stringify(contact_info)) : null;
+    const notifJson = notification_prefs ? (typeof notification_prefs === 'string' ? notification_prefs : JSON.stringify(notification_prefs)) : null;
+    const geomParam = operational_bounds ? JSON.stringify(operational_bounds) : null;
     const { rows } = await db.query(
       `UPDATE responders
        SET organization = COALESCE($1, organization),
-           contact_info = COALESCE($2, contact_info),
-           notification_prefs = COALESCE($3, notification_prefs),
+           contact_info = COALESCE($2::jsonb, contact_info),
+           notification_prefs = COALESCE($3::jsonb, notification_prefs),
            active = COALESCE($4, active),
            operational_bounds = CASE WHEN $5 IS NOT NULL THEN ST_GeomFromGeoJSON($5) ELSE operational_bounds END
        WHERE id = $6
        RETURNING id, organization, contact_info, notification_prefs, active, created_at`,
-      [organization, contact_info ? JSON.stringify(contact_info) : null, notification_prefs ? JSON.stringify(notification_prefs) : null, active, operational_bounds, req.params.id]
+      [organization, contactJson, notifJson, active, geomParam, req.params.id]
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
     res.json(rows[0]);
