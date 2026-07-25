@@ -176,14 +176,15 @@ app.post('/api/test/ingest', testLimiter, async (req, res) => {
 
 app.get('/api/incidents', async (req, res) => {
   try {
+    const includeResolved = req.query.include_resolved === 'true';
     const { rows } = await db.query(
       `SELECT id, primary_disaster_type, urgency_level AS urgency,
               geocoded_address, ST_Y(geom_location) AS lat, ST_X(geom_location) AS lon,
-              created_at
+              resolved_status, resolved_by, resolved_at, created_at
        FROM tactical_incidents
-       WHERE resolved_status = FALSE
+       ${includeResolved ? '' : 'WHERE resolved_status = FALSE'}
        ORDER BY created_at DESC
-       LIMIT 50`
+       LIMIT 100`
     );
     res.json(rows);
   } catch (e) {

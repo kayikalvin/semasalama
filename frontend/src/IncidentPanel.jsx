@@ -15,6 +15,7 @@ import {
   ChevronDown,
   Crosshair,
   Navigation,
+  CheckCircle2,
 } from 'lucide-react';
 
 const urgencyBg = {
@@ -73,7 +74,7 @@ function IncidentCard({ inc, onSelect }) {
 
   return (
     <div
-      className={`rounded-xl border transition-all duration-200 bg-white/[0.02] hover:bg-white/[0.04] ${urgencyBorder[inc.urgency] || 'border-white/5'}`}
+      className={`rounded-xl border transition-all duration-200 bg-white/[0.02] hover:bg-white/[0.04] ${inc.resolved_status ? 'opacity-50 border-emerald-500/15' : urgencyBorder[inc.urgency] || 'border-white/5'}`}
     >
       {/* Collapsed header — always visible */}
       <button
@@ -91,10 +92,18 @@ function IncidentCard({ inc, onSelect }) {
             <span className="text-[13px] font-semibold text-white truncate">
               {inc.primary_disaster_type?.replace(/_/g, ' ')}
             </span>
-            <ChevronDown
-              size={14}
-              className={`text-gray-600 shrink-0 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
-            />
+            <div className="flex items-center gap-1.5 shrink-0">
+              {inc.resolved_status && (
+                <span className="flex items-center gap-1 text-[9px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-md">
+                  <CheckCircle2 size={9} />
+                  Resolved
+                </span>
+              )}
+              <ChevronDown
+                size={14}
+                className={`text-gray-600 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+              />
+            </div>
           </div>
           <div className="flex items-center gap-2 mt-1">
             <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md ${urgencyBg[inc.urgency]} ${urgencyText[inc.urgency]}`}>
@@ -168,10 +177,12 @@ export default function IncidentPanel({ onSelectIncident }) {
   const incidents = useIncidentStore((s) => s.incidents);
   const filterUrgency = useIncidentStore((s) => s.filterUrgency);
   const filterDisaster = useIncidentStore((s) => s.filterDisaster);
+  const showResolved = useIncidentStore((s) => s.showResolved);
   const setFilterUrgency = useIncidentStore((s) => s.setFilterUrgency);
   const setFilterDisaster = useIncidentStore((s) => s.setFilterDisaster);
 
   const filtered = incidents.filter((inc) => {
+    if (!showResolved && inc.resolved_status) return false;
     if (filterUrgency && inc.urgency !== filterUrgency) return false;
     if (filterDisaster && inc.primary_disaster_type !== filterDisaster) return false;
     return true;

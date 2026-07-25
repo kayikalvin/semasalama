@@ -4,6 +4,7 @@ const useIncidentStore = create((set, get) => ({
   incidents: [],
   filterUrgency: null,
   filterDisaster: null,
+  showResolved: false,
   analytics: null,
   responders: [],
   adminToken: localStorage.getItem('semasalama_admin_token') || '',
@@ -16,9 +17,15 @@ const useIncidentStore = create((set, get) => ({
   setIncidents: (incidents) => set({ incidents }),
   setFilterUrgency: (urgency) => set({ filterUrgency: urgency }),
   setFilterDisaster: (disaster) => set({ filterDisaster: disaster }),
-  fetchIncidents: async () => {
+  setShowResolved: (show) => {
+    set({ showResolved: show });
+    get().fetchIncidents(show);
+  },
+  fetchIncidents: async (includeResolved) => {
     try {
-      const res = await fetch('/api/incidents');
+      const show = includeResolved !== undefined ? includeResolved : get().showResolved;
+      const url = show ? '/api/incidents?include_resolved=true' : '/api/incidents';
+      const res = await fetch(url);
       const data = await res.json();
       set({ incidents: data });
     } catch (e) {
@@ -55,9 +62,7 @@ const useIncidentStore = create((set, get) => ({
         body: JSON.stringify({ resolved, resolved_by }),
       });
       if (res.ok) {
-        set((state) => ({
-          incidents: state.incidents.filter((inc) => inc.id !== id),
-        }));
+        await get().fetchIncidents();
         return true;
       }
       return false;

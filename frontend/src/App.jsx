@@ -64,14 +64,21 @@ const urgencyConfig = {
   },
 };
 
-function createMarkerIcon(urgency) {
+function createMarkerIcon(urgency, resolved) {
   const color = urgencyConfig[urgency]?.color || '#6b7280';
+  const opacity = resolved ? '0.4' : '1';
+  const checkmark = resolved
+    ? `<div style="position:absolute;top:-4px;right:-4px;width:14px;height:14px;border-radius:50%;background:#10b981;border:2px solid #030712;display:flex;align-items:center;justify-content:center;z-index:2;">
+        <svg width="8" height="8" viewBox="0 0 12 12" fill="none"><path d="M2 6l3 3 5-5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+       </div>`
+    : '';
   return L.divIcon({
     className: 'custom-marker',
     html: `
-      <div style="position:relative;width:20px;height:20px;display:flex;align-items:center;justify-content:center;">
-        <div style="position:absolute;width:20px;height:20px;border-radius:50%;background:${color}30;animation:pulse-ring 2s ease-out infinite;"></div>
+      <div style="position:relative;width:20px;height:20px;display:flex;align-items:center;justify-content:center;opacity:${opacity};">
+        <div style="position:absolute;width:20px;height:20px;border-radius:50%;background:${color}30;${resolved ? '' : 'animation:pulse-ring 2s ease-out infinite;'}"></div>
         <div style="width:10px;height:10px;border-radius:50%;background:${color};border:2px solid rgba(255,255,255,0.9);box-shadow:0 0 12px ${color}80;position:relative;z-index:1;"></div>
+        ${checkmark}
       </div>
     `,
     iconSize: [20, 20],
@@ -143,6 +150,8 @@ export default function App() {
     fetchIncidents,
     filterUrgency,
     filterDisaster,
+    showResolved,
+    setShowResolved,
   } = useIncidentStore();
   const [selectedIncident, setSelectedIncident] = useState(null);
   const [focusIncident, setFocusIncident] = useState(null);
@@ -160,15 +169,17 @@ export default function App() {
   }, []);
 
   const filtered = incidents.filter((inc) => {
+    if (!showResolved && inc.resolved_status) return false;
     if (filterUrgency && inc.urgency !== filterUrgency) return false;
     if (filterDisaster && inc.primary_disaster_type !== filterDisaster) return false;
     return true;
   });
 
-  const criticalCount = incidents.filter((i) => i.urgency === 'CRITICAL').length;
-  const mediumCount = incidents.filter((i) => i.urgency === 'MEDIUM').length;
-  const lowCount = incidents.filter((i) => i.urgency === 'LOW').length;
-  const totalToday = incidents.length;
+  const activeIncidents = incidents.filter((i) => !i.resolved_status);
+  const criticalCount = activeIncidents.filter((i) => i.urgency === 'CRITICAL').length;
+  const mediumCount = activeIncidents.filter((i) => i.urgency === 'MEDIUM').length;
+  const lowCount = activeIncidents.filter((i) => i.urgency === 'LOW').length;
+  const totalToday = activeIncidents.length;
 
   return (
     <div className="h-screen flex flex-col bg-[#030712] text-gray-100 overflow-hidden">
@@ -226,6 +237,13 @@ export default function App() {
           >
             <Settings size={15} />
           </button>
+          <button
+            onClick={() => setShowResolved(!showResolved)}
+            className={`px-2.5 py-1.5 rounded-lg text-[10px] font-medium transition-colors ${showResolved ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20' : 'hover:bg-white/5 text-gray-500 hover:text-gray-300'}`}
+            title={showResolved ? 'Hide resolved incidents' : 'Show resolved incidents'}
+          >
+            {showResolved ? 'Resolved ON' : 'Resolved OFF'}
+          </button>
           <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-green-500/10 border border-green-500/20">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
@@ -274,7 +292,7 @@ export default function App() {
               <Marker
                 key={inc.id}
                 position={[inc.lat, inc.lon]}
-                icon={createMarkerIcon(inc.urgency)}
+                icon={createMarkerIcon(inc.urgency, inc.resolved_status)}
                 eventHandlers={{
                   click: (e) => {
                     e.originalEvent.stopPropagation();
