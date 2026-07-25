@@ -1,5 +1,6 @@
 ﻿import re
 import os
+import json
 import logging
 from psycopg2.extras import RealDictCursor
 import db as _db
@@ -16,65 +17,28 @@ except ImportError:
 # Try to load real models if available; fall back to dummy behavior if not.
 USE_DUMMY = os.getenv('USE_DUMMY_NLP', 'false').lower() == 'true'
 
-SHENG_MAP = {
-    'nisaidieni': 'help us',
-    'saidieni': 'help',
-    'maji': 'water',
-    'imeingia': 'has entered',
-    'juu ya paa': 'on the roof',
-    'tuko': 'we are',
-    'moto': 'fire',
-    'inawaka': 'is burning',
-    'watu': 'people',
-    'watoto': 'children',
-    'wazee': 'elderly',
-    'karibu': 'near',
-    'hatuwezi': 'we cannot',
-    'mafuriko': 'floods',
-    'mvua': 'rain',
-    'mnyeshe': 'raining',
-    'jumba': 'building',
-    'ollapsed': 'collapsed',
-    'died': 'died',
-    'dead': 'dead',
-    'injured': 'injured',
-    'sick': 'sick',
-    'hospital': 'hospital',
-    'ambulance': 'ambulance',
-    'magonjwa': 'diseases',
-    'stuck': 'stuck',
-    'stegi': 'stuck',
-    'mbaya': 'bad',
-    'poa': 'okay',
-    'ndani': 'inside',
-    'nje': 'outside',
-    'haraka': 'quick',
-    'polepole': 'slowly',
-    'sawa': 'okay',
-    'ndege': 'airplane',
-    'gari': 'car',
-    'barabara': 'road',
-    'daraja': 'bridge',
-    'mtoni': 'river',
-    'mlimani': 'mountain',
-    'shule': 'school',
-    'kanisa': 'church',
-    'soko': 'market',
-    'nyumba': 'house',
-    'umeme': 'electricity',
-    'maji baridi': 'cold water',
-    'maji moto': 'hot water',
-    'chakula': 'food',
-    'njaa': 'hungry',
-    'kiu': 'thirsty',
-    'baridi': 'cold',
-    'joto': 'heat',
-    'upepo': 'wind',
-    'dhoruba': 'storm',
-    'ukame': 'drought',
-    'tetemeko': 'earthquake',
-    'mlipuko': 'explosion',
-}
+# ─── Load Sheng dictionary from JSON ─────────────────────────
+_DICT_PATH = os.path.join(os.path.dirname(__file__), 'sheng_dict.json')
+try:
+    with open(_DICT_PATH, 'r', encoding='utf-8') as f:
+        _sheng_entries = json.load(f)
+    # Build lookup: sheng_word -> english_meaning (lowercase keys)
+    SHENG_MAP = {}
+    for entry in _sheng_entries:
+        key = entry['sheng'].lower().strip()
+        val = entry['english'].strip()
+        if key and val:
+            SHENG_MAP[key] = val
+    logger.info(f"Loaded {len(SHENG_MAP)} Sheng dictionary entries from {_DICT_PATH}")
+except Exception as e:
+    logger.warning(f"Failed to load Sheng dictionary: {e}. Using fallback.")
+    SHENG_MAP = {
+        'nisaidieni': 'help us', 'saidieni': 'help', 'maji': 'water',
+        'imeingia': 'has entered', 'juu ya paa': 'on the roof',
+        'tuko': 'we are', 'moto': 'fire', 'inawaka': 'is burning',
+        'watu': 'people', 'watoto': 'children', 'wazee': 'elderly',
+        'karibu': 'near', 'hatuwezi': 'we cannot',
+    }
 
 
 def detect_language(text: str) -> str:
