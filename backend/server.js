@@ -11,7 +11,7 @@ const { Pool } = require('pg');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
+const io = new Server(server, { cors: { origin: process.env.CORS_ORIGIN || '*' } });
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -29,9 +29,6 @@ const redis = new Redis({
 });
 
 // ─── #2 Redis Streams for incident events ─────────────────────
-// Instead of pub/sub (fire-and-forget), we use a dedicated stream.
-// The ML worker XADDs to 'incident:notifications'.
-// The gateway XREADGROUPs it, so no events are lost on restart.
 const INCIDENT_STREAM = 'incident:notifications';
 const INC_GROUP = 'gateway-readers';
 const INC_CONSUMER = `gateway-${process.pid}`;
@@ -75,12 +72,32 @@ const ingestLimiter = rateLimit({
   message: { status: 'error', message: 'Rate limit exceeded' }
 });
 
-// ─── #10 Rate limit on test endpoint ─────────────────────────
 const testLimiter = rateLimit({
   windowMs: 60000,
   max: 20,
   message: { status: 'error', message: 'Test rate limit exceeded (20/min)' }
 });
+
+const adminLimiter = rateLimit({
+  windowMs: 60000,
+  max: 60,
+  message: { status: 'error', message: 'Admin rate limit exceeded' }
+});
+
+// ─── #4 Auth middleware for admin routes ──────────────────────
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN || 'semasalama-admin-token-change-me';
+
+function requireAuth(req, res, next) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Missing or invalid Authorization header' });
+  }
+  const token = authHeader.slice(7);
+  if (!crypto.timingSafeEqual(Buffer.from(token), Buffer.from(ADMIN_TOKEN))) {
+    return res.status(403).json({ error: 'Invalid admin token' });
+  }
+  next();
+}
 
 function verifyAfricasTalking(req, res, next) {
   const provided = req.headers['x-africastalking-signature'];
@@ -97,16 +114,19 @@ function verifyAfricasTalking(req, res, next) {
   next();
 }
 
-async function enqueue(source, text, sender, timestamp) {
+async function enqueue(source, text, sender, timestamp, extra) {
   const payload = JSON.stringify({
     source,
     text,
     sender,
     timestamp: timestamp || new Date().toISOString(),
-    retries: 0
+    retries: 0,
+    ...extra,
   });
   await redis.xadd('emergency:feed', '*', 'data', payload);
 }
+
+// ─── Ingestion endpoints ─────────────────────────────────────
 
 // Africa's Talking SMS webhook
 app.post('/api/v1/ingest/sms-webhook', ingestLimiter, verifyAfricasTalking, async (req, res) => {
@@ -127,6 +147,19 @@ app.post('/api/v1/ingest/ushahidi-webhook', ingestLimiter, async (req, res) => {
   return res.status(200).json({ status: 'queued' });
 });
 
+// Twitter/X webhook (receives filtered stream matches)
+app.post('/api/v1/ingest/twitter-webhook', ingestLimiter, async (req, res) => {
+  const { text, author_id, created_at, lang, geo } = req.body;
+  if (!text) return res.status(400).json({ error: 'Missing text' });
+  try {
+    await enqueue('X', text, `twitter:${author_id || 'unknown'}`, created_at, { lang, geo });
+    res.json({ status: 'queued' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Test ingest endpoint
 app.post('/api/test/ingest', testLimiter, async (req, res) => {
   const { text, sender, source } = req.body;
@@ -139,7 +172,8 @@ app.post('/api/test/ingest', testLimiter, async (req, res) => {
   }
 });
 
-// ─── #1 Uses singleton db pool ───────────────────────────────
+// ─── Incident endpoints ──────────────────────────────────────
+
 app.get('/api/incidents', async (req, res) => {
   try {
     const { rows } = await db.query(
@@ -165,7 +199,7 @@ app.get('/api/incidents/:id', async (req, res) => {
               extracted_landmark, extracted_location_raw, geocoded_address,
               ST_Y(geom_location) AS lat, ST_X(geom_location) AS lon,
               confidence_score, admin_level_1, admin_level_2, admin_level_3,
-              resolved_status, created_at, updated_at
+              resolved_status, resolved_by, resolved_at, created_at, updated_at
        FROM tactical_incidents
        WHERE id = $1`,
       [req.params.id]
@@ -178,8 +212,144 @@ app.get('/api/incidents/:id', async (req, res) => {
   }
 });
 
-// ─── #7 Dead letter queue API ────────────────────────────────
-app.get('/api/admin/dead-letter', async (req, res) => {
+// Resolve / unresolve an incident
+app.patch('/api/incidents/:id/resolve', async (req, res) => {
+  try {
+    const { resolved, resolved_by } = req.body;
+    const { rows } = await db.query(
+      `UPDATE tactical_incidents
+       SET resolved_status = $1,
+           resolved_by = $2,
+           resolved_at = CASE WHEN $1 THEN NOW() ELSE NULL END
+       WHERE id = $3
+       RETURNING id, resolved_status, resolved_by, resolved_at`,
+      [resolved !== false, resolved_by || 'operator', req.params.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    res.json(rows[0]);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// ─── Analytics endpoints ─────────────────────────────────────
+
+app.get('/api/analytics/summary', async (req, res) => {
+  try {
+    const [byUrgency, byDisaster, overTime, responseStats] = await Promise.all([
+      db.query(`SELECT urgency_level, COUNT(*)::int as count FROM tactical_incidents GROUP BY urgency_level`),
+      db.query(`SELECT primary_disaster_type, COUNT(*)::int as count FROM tactical_incidents GROUP BY primary_disaster_type ORDER BY count DESC`),
+      db.query(`SELECT date_trunc('hour', created_at) as hour, COUNT(*)::int as count FROM tactical_incidents WHERE created_at > NOW() - INTERVAL '24 hours' GROUP BY hour ORDER BY hour`),
+      db.query(`SELECT
+        COUNT(*)::int as total,
+        COUNT(*) FILTER (WHERE resolved_status)::int as resolved,
+        COUNT(*) FILTER (WHERE NOT resolved_status)::int as unresolved,
+        COUNT(*) FILTER (WHERE urgency_level = 'CRITICAL')::int as critical,
+        AVG(confidence_score)::float as avg_confidence
+       FROM tactical_incidents`),
+    ]);
+    res.json({
+      by_urgency: byUrgency.rows,
+      by_disaster: byDisaster.rows,
+      hourly: overTime.rows,
+      totals: responseStats.rows[0],
+    });
+  } catch (e) {
+    console.error(e);
+    res.json({ by_urgency: [], by_disaster: [], hourly: [], totals: {} });
+  }
+});
+
+// ─── Responder CRUD ──────────────────────────────────────────
+
+app.get('/api/responders', async (req, res) => {
+  try {
+    const { rows } = await db.query(
+      `SELECT id, organization, contact_info, notification_prefs, active,
+              last_seen, created_at
+       FROM responders
+       ORDER BY organization`
+    );
+    res.json(rows);
+  } catch (e) {
+    console.error(e);
+    res.json([]);
+  }
+});
+
+app.get('/api/responders/:id', async (req, res) => {
+  try {
+    const { rows } = await db.query(
+      `SELECT id, organization, contact_info, notification_prefs, active,
+              ST_AsGeoJSON(operational_bounds) as coverage_area,
+              last_seen, created_at
+       FROM responders WHERE id = $1`,
+      [req.params.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    res.json(rows[0]);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+app.post('/api/responders', requireAuth, async (req, res) => {
+  const { organization, contact_info, notification_prefs, operational_bounds } = req.body;
+  if (!organization) return res.status(400).json({ error: 'Missing organization' });
+  try {
+    const { rows } = await db.query(
+      `INSERT INTO responders (organization, contact_info, notification_prefs, operational_bounds)
+       VALUES ($1, $2, $3, ST_GeomFromGeoJSON($4))
+       RETURNING id, organization, contact_info, notification_prefs, active, created_at`,
+      [organization, JSON.stringify(contact_info || {}), JSON.stringify(notification_prefs || { sms: true, email: false }), operational_bounds || null]
+    );
+    res.status(201).json(rows[0]);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.put('/api/responders/:id', requireAuth, async (req, res) => {
+  const { organization, contact_info, notification_prefs, active, operational_bounds } = req.body;
+  try {
+    const { rows } = await db.query(
+      `UPDATE responders
+       SET organization = COALESCE($1, organization),
+           contact_info = COALESCE($2, contact_info),
+           notification_prefs = COALESCE($3, notification_prefs),
+           active = COALESCE($4, active),
+           operational_bounds = CASE WHEN $5 IS NOT NULL THEN ST_GeomFromGeoJSON($5) ELSE operational_bounds END
+       WHERE id = $6
+       RETURNING id, organization, contact_info, notification_prefs, active, created_at`,
+      [organization, contact_info ? JSON.stringify(contact_info) : null, notification_prefs ? JSON.stringify(notification_prefs) : null, active, operational_bounds, req.params.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    res.json(rows[0]);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.delete('/api/responders/:id', requireAuth, async (req, res) => {
+  try {
+    const { rows } = await db.query(
+      'DELETE FROM responders WHERE id = $1 RETURNING id',
+      [req.params.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    res.json({ status: 'deleted' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── Dead letter queue API ───────────────────────────────────
+app.get('/api/admin/dead-letter', adminLimiter, requireAuth, async (req, res) => {
   try {
     const entries = await redis.xrange('emergency:feed:dead', '-', '+', 'COUNT', 50);
     const parsed = entries.map(([id, fields]) => ({
@@ -194,7 +364,7 @@ app.get('/api/admin/dead-letter', async (req, res) => {
   }
 });
 
-app.delete('/api/admin/dead-letter/:id', async (req, res) => {
+app.delete('/api/admin/dead-letter/:id', adminLimiter, requireAuth, async (req, res) => {
   try {
     await redis.xdel('emergency:feed:dead', req.params.id);
     res.json({ status: 'deleted' });
@@ -203,7 +373,7 @@ app.delete('/api/admin/dead-letter/:id', async (req, res) => {
   }
 });
 
-// Health check
+// ─── Health check ────────────────────────────────────────────
 app.get('/health', async (req, res) => {
   let redisStatus = 'disconnected', deadLetterCount = -1, streamDepth = -1;
   try {

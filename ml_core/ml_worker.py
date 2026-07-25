@@ -14,7 +14,7 @@ from geocoder import KenyanGeocoder
 from clustering import find_or_create_group
 from cot_emitter import build_cot, get_cot_type
 from sms_alerter import alert_on_new_group
-from psycopg2 import pool
+import db as _db
 
 # ─── #8 Structured logging with structlog ─────────────────────
 try:
@@ -49,7 +49,7 @@ MAX_RETRIES = int(os.getenv('MAX_RETRIES', '3'))
 # ─── #2 Stream for incident notifications (replaces pub/sub) ─
 INCIDENT_STREAM = 'incident:notifications'
 
-db_pool = pool.SimpleConnectionPool(1, int(os.getenv('DB_POOL_MAX', '10')), os.getenv('DATABASE_URL'))
+db_pool = _db.get_pool()
 local_nominatim_url = os.getenv('LOCAL_NOMINATIM_URL') or 'http://nominatim:8080'
 geocoder = KenyanGeocoder(
     os.getenv('NOMINATIM_URL', 'http://nominatim:8080'),
@@ -129,16 +129,19 @@ async def send_cot_to_tak(cot_xml):
         log.error("cot_send_failed", error=str(e))
 
 
-async def process_single_message(msg_data):
+async def process_single_message(msg_data, nlp_result=None):
     text = msg_data.get('text', '')
     if not text:
         raise ValueError("Empty text")
 
-    results = process_texts([text])
-    if not results:
-        log.warning("nlp_no_results")
-        return
-    nlp = results[0]
+    if nlp_result is not None:
+        nlp = nlp_result
+    else:
+        results = process_texts([text])
+        if not results:
+            log.warning("nlp_no_results")
+            return
+        nlp = results[0]
 
     locations = nlp.get('locations', [])
     log.info("locations_extracted", count=len(locations), text=text[:80])
@@ -272,12 +275,8 @@ def execution_worker_loop():
 
                     for msg_id, data, nlp_result in zip(batch_ids, batch_data, batch_results):
                         try:
-                            if nlp_result is None:
-                                # NLP failed for this item, process individually
-                                loop.run_until_complete(process_single_message(data))
-                            else:
-                                # Use pre-computed NLP result — still need geocoding + DB
-                                _health_status["processed"] += 1
+                            loop.run_until_complete(process_single_message(data, nlp_result=nlp_result))
+                            _health_status["processed"] += 1
                             redis_conn.xack(STREAM_KEY, GROUP_NAME, msg_id)
                         except Exception as e:
                             _health_status["errors"] += 1

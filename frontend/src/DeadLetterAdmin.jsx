@@ -9,17 +9,30 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  Lock,
 } from 'lucide-react';
+import useIncidentStore from './store';
 
 export default function DeadLetterAdmin({ onClose }) {
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expandedId, setExpandedId] = useState(null);
+  const [authError, setAuthError] = useState(false);
+  const [tokenInput, setTokenInput] = useState('');
+  const { adminToken, setAdminToken } = useIncidentStore();
 
   const fetchEntries = async () => {
     setLoading(true);
+    setAuthError(false);
     try {
-      const res = await fetch('/api/admin/dead-letter');
+      const headers = {};
+      if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
+      const res = await fetch('/api/admin/dead-letter', { headers });
+      if (res.status === 401 || res.status === 403) {
+        setAuthError(true);
+        setLoading(false);
+        return;
+      }
       setEntries(await res.json());
     } catch (e) {
       console.error('Failed to fetch dead letters:', e);
@@ -27,15 +40,21 @@ export default function DeadLetterAdmin({ onClose }) {
     setLoading(false);
   };
 
-  useEffect(() => { fetchEntries(); }, []);
+  useEffect(() => { fetchEntries(); }, [adminToken]);
 
   const deleteEntry = async (id) => {
     try {
-      await fetch(`/api/admin/dead-letter/${id}`, { method: 'DELETE' });
+      const headers = {};
+      if (adminToken) headers['Authorization'] = `Bearer ${adminToken}`;
+      await fetch(`/api/admin/dead-letter/${id}`, { method: 'DELETE', headers });
       setEntries((prev) => prev.filter((e) => e.id !== id));
     } catch (e) {
       console.error('Failed to delete:', e);
     }
+  };
+
+  const handleTokenSubmit = () => {
+    setAdminToken(tokenInput);
   };
 
   return (
@@ -82,7 +101,30 @@ export default function DeadLetterAdmin({ onClose }) {
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
-          {entries.length === 0 ? (
+          {authError && !adminToken ? (
+            <div className="text-center py-12">
+              <div className="w-12 h-12 rounded-xl bg-amber-500/10 flex items-center justify-center mx-auto mb-3">
+                <Lock size={20} className="text-amber-400" />
+              </div>
+              <p className="text-gray-400 text-sm font-medium mb-3">Admin token required</p>
+              <div className="flex gap-2 max-w-xs mx-auto">
+                <input
+                  type="password"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  placeholder="Enter admin token..."
+                  className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-white/20"
+                  onKeyDown={(e) => e.key === 'Enter' && handleTokenSubmit()}
+                />
+                <button
+                  onClick={handleTokenSubmit}
+                  className="px-4 py-2 bg-amber-500/20 text-amber-400 rounded-lg text-xs font-medium hover:bg-amber-500/30 transition-colors"
+                >
+                  Set
+                </button>
+              </div>
+            </div>
+          ) : entries.length === 0 ? (
             <div className="text-center py-12">
               <div className="w-12 h-12 rounded-xl bg-white/5 flex items-center justify-center mx-auto mb-3">
                 <MessageSquare size={20} className="text-gray-700" />

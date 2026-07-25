@@ -4,8 +4,8 @@ import os
 import time
 import logging
 from collections import OrderedDict
-from psycopg2 import pool
 from psycopg2.extras import RealDictCursor
+import db as _db
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +72,6 @@ class KenyanGeocoder:
 
         self.bucket = TokenBucket(rate=float(os.getenv('NOMINATIM_RATE', '1.0')), capacity=int(os.getenv('NOMINATIM_BURST', '1')))
         self.session = None
-        self.db_pool = pool.SimpleConnectionPool(1, int(os.getenv('DB_POOL_MAX', '10')), os.getenv('DATABASE_URL'))
         self._cache = LRUCache(max_size=512, ttl_seconds=int(os.getenv('GEOCODE_CACHE_TTL', '3600')))
         logger.info(f"Geocoder initialized with {len(self.urls)} endpoints, cache TTL={os.getenv('GEOCODE_CACHE_TTL', '3600')}s")
 
@@ -145,7 +144,7 @@ class KenyanGeocoder:
     def _gazetteer_lookup(self, place: str):
         conn = None
         try:
-            conn = self.db_pool.getconn()
+            conn = _db.getconn()
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute(
                     "SELECT name, ST_Y(geom) AS lat, ST_X(geom) AS lon "
@@ -163,7 +162,7 @@ class KenyanGeocoder:
         finally:
             if conn:
                 try:
-                    self.db_pool.putconn(conn)
+                    _db.putconn(conn)
                 except Exception:
                     pass
         return None

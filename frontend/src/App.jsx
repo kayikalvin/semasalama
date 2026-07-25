@@ -1,7 +1,8 @@
-import { useEffect, useState, lazy, Suspense } from 'react';
+import { useEffect, useState, lazy, Suspense, useCallback, useRef } from 'react';
 import { io } from 'socket.io-client';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, useMap, LayersControl } from 'react-leaflet';
 import L from 'leaflet';
+import 'leaflet.heat';
 import { motion, AnimatePresence } from 'framer-motion';
 import 'leaflet/dist/leaflet.css';
 import './App.css';
@@ -19,10 +20,15 @@ import {
   ChevronUp,
   ChevronDown,
   Settings,
+  BarChart3,
+  Users,
+  Layers,
 } from 'lucide-react';
 
 // ─── #4 Code splitting — lazy load admin panel ────────────────
 const DeadLetterAdmin = lazy(() => import('./DeadLetterAdmin'));
+const AnalyticsDashboard = lazy(() => import('./AnalyticsDashboard'));
+const ResponderManager = lazy(() => import('./ResponderManager'));
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -91,6 +97,26 @@ function MapEvents({ onSelectIncident, focusIncident }) {
   return null;
 }
 
+function HeatLayer({ points }) {
+  const map = useMap();
+  useEffect(() => {
+    if (!points.length) return;
+    const heatData = points.map((p) => {
+      const intensity = p.urgency === 'CRITICAL' ? 1.0 : p.urgency === 'MEDIUM' ? 0.6 : 0.3;
+      return [p.lat, p.lon, intensity];
+    });
+    const layer = L.heatLayer(heatData, {
+      radius: 30,
+      blur: 20,
+      maxZoom: 10,
+      max: 1.0,
+      gradient: { 0.2: '#3b82f6', 0.5: '#f59e0b', 0.8: '#ef4444', 1.0: '#ef4444' },
+    }).addTo(map);
+    return () => { map.removeLayer(layer); };
+  }, [points, map]);
+  return null;
+}
+
 function StatCard({ icon: Icon, label, value, color, pulse }) {
   return (
     <div className="flex items-center gap-2.5">
@@ -122,6 +148,10 @@ export default function App() {
   const [focusIncident, setFocusIncident] = useState(null);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [showAnalytics, setShowAnalytics] = useState(false);
+  const [showResponders, setShowResponders] = useState(false);
+  const [mapLayer, setMapLayer] = useState('dark');
+  const [showHeatmap, setShowHeatmap] = useState(false);
 
   useEffect(() => {
     fetchIncidents();
@@ -174,7 +204,21 @@ export default function App() {
         </div>
 
         {/* Right — live badge + admin */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setShowAnalytics(true)}
+            className="p-2 rounded-lg hover:bg-white/5 text-gray-500 hover:text-gray-300 transition-colors"
+            title="Analytics"
+          >
+            <BarChart3 size={15} />
+          </button>
+          <button
+            onClick={() => setShowResponders(true)}
+            className="p-2 rounded-lg hover:bg-white/5 text-gray-500 hover:text-gray-300 transition-colors"
+            title="Responders"
+          >
+            <Users size={15} />
+          </button>
           <button
             onClick={() => setShowAdmin(true)}
             className="p-2 rounded-lg hover:bg-white/5 text-gray-500 hover:text-gray-300 transition-colors"
@@ -219,9 +263,13 @@ export default function App() {
           >
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
-              url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+              url={mapLayer === 'satellite'
+                ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+                : 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+              }
             />
             <MapEvents onSelectIncident={setSelectedIncident} focusIncident={focusIncident} />
+            {showHeatmap && <HeatLayer points={filtered} />}
             {filtered.map((inc) => (
               <Marker
                 key={inc.id}
@@ -260,29 +308,58 @@ export default function App() {
             ))}
           </MapContainer>
 
-          {/* Legend */}
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="absolute bottom-3 left-3 glass rounded-xl px-3 py-2.5 z-[1000] shadow-xl"
-          >
-            <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">
-              Legend
-            </div>
-            <div className="space-y-1">
-              {Object.entries(urgencyConfig).map(([key, cfg]) => (
-                <div key={key} className="flex items-center gap-2">
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ background: cfg.color, boxShadow: `0 0 6px ${cfg.color}60` }}
-                  />
-                  <span className="text-[10px] text-gray-400 capitalize">
-                    {key.toLowerCase()}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </motion.div>
+          {/* Legend + Layer controls */}
+          <div className="absolute bottom-3 left-3 z-[1000] flex items-end gap-2">
+            {/* Layer controls */}
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="glass rounded-xl px-3 py-2.5 shadow-xl"
+            >
+              <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">
+                Layers
+              </div>
+              <div className="space-y-1">
+                <button
+                  onClick={() => setMapLayer(mapLayer === 'dark' ? 'satellite' : 'dark')}
+                  className="flex items-center gap-2 text-[10px] text-gray-400 hover:text-white transition-colors w-full"
+                >
+                  <Layers size={10} />
+                  {mapLayer === 'dark' ? 'Satellite' : 'Dark'}
+                </button>
+                <button
+                  onClick={() => setShowHeatmap(!showHeatmap)}
+                  className={`flex items-center gap-2 text-[10px] transition-colors w-full ${showHeatmap ? 'text-orange-400' : 'text-gray-400 hover:text-white'}`}
+                >
+                  <span className="w-2 h-2 rounded-full" style={{ background: showHeatmap ? '#f59e0b' : '#6b7280' }} />
+                  Heatmap
+                </button>
+              </div>
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="glass rounded-xl px-3 py-2.5 shadow-xl"
+            >
+              <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">
+                Legend
+              </div>
+              <div className="space-y-1">
+                {Object.entries(urgencyConfig).map(([key, cfg]) => (
+                  <div key={key} className="flex items-center gap-2">
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ background: cfg.color, boxShadow: `0 0 6px ${cfg.color}60` }}
+                    />
+                    <span className="text-[10px] text-gray-400 capitalize">
+                      {key.toLowerCase()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          </div>
 
           {/* Toggle button — top right on map */}
           <button
@@ -354,6 +431,32 @@ export default function App() {
             </div>
           }>
             <DeadLetterAdmin onClose={() => setShowAdmin(false)} />
+          </Suspense>
+        )}
+      </AnimatePresence>
+
+      {/* ─── Analytics modal ─── */}
+      <AnimatePresence>
+        {showAnalytics && (
+          <Suspense fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
+              <div className="text-gray-400 text-sm">Loading...</div>
+            </div>
+          }>
+            <AnalyticsDashboard onClose={() => setShowAnalytics(false)} />
+          </Suspense>
+        )}
+      </AnimatePresence>
+
+      {/* ─── Responder manager modal ─── */}
+      <AnimatePresence>
+        {showResponders && (
+          <Suspense fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
+              <div className="text-gray-400 text-sm">Loading...</div>
+            </div>
+          }>
+            <ResponderManager onClose={() => setShowResponders(false)} />
           </Suspense>
         )}
       </AnimatePresence>

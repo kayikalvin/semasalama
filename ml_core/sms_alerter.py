@@ -2,19 +2,16 @@
 import os
 import logging
 import africastalking
-import psycopg2
-from psycopg2 import pool
 from psycopg2.extras import RealDictCursor
+import db as _db
 
 logger = logging.getLogger(__name__)
 
 africastalking.initialize(os.getenv('AT_USERNAME'), os.getenv('AT_API_KEY'))
 sms = africastalking.SMS
 
-db_pool = pool.SimpleConnectionPool(1, 10, os.getenv('DATABASE_URL'))
-
 def get_nearby_responders(lat, lon):
-    conn = db_pool.getconn()
+    conn = _db.getconn()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("""
@@ -28,7 +25,7 @@ def get_nearby_responders(lat, lon):
         logger.error(f"Responder query error: {e}")
         return []
     finally:
-        db_pool.putconn(conn)
+        _db.putconn(conn)
 
 def alert_on_new_group(group_id, incident):
     responders = get_nearby_responders(incident['lat'], incident['lon'])

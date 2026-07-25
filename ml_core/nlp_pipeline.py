@@ -1,11 +1,17 @@
 ﻿import re
 import os
 import logging
-import psycopg2
-from psycopg2 import pool as pgpool
 from psycopg2.extras import RealDictCursor
+import db as _db
 
 logger = logging.getLogger(__name__)
+
+# Language detection
+try:
+    from langdetect import detect as _detect_lang, LangDetectException
+    HAS_LANGDETECT = True
+except ImportError:
+    HAS_LANGDETECT = False
 
 # Try to load real models if available; fall back to dummy behavior if not.
 USE_DUMMY = os.getenv('USE_DUMMY_NLP', 'false').lower() == 'true'
@@ -24,7 +30,61 @@ SHENG_MAP = {
     'wazee': 'elderly',
     'karibu': 'near',
     'hatuwezi': 'we cannot',
+    'mafuriko': 'floods',
+    'mvua': 'rain',
+    'mnyeshe': 'raining',
+    'jumba': 'building',
+    'ollapsed': 'collapsed',
+    'died': 'died',
+    'dead': 'dead',
+    'injured': 'injured',
+    'sick': 'sick',
+    'hospital': 'hospital',
+    'ambulance': 'ambulance',
+    'magonjwa': 'diseases',
+    'stuck': 'stuck',
+    'stegi': 'stuck',
+    'mbaya': 'bad',
+    'poa': 'okay',
+    'ndani': 'inside',
+    'nje': 'outside',
+    'haraka': 'quick',
+    'polepole': 'slowly',
+    'sawa': 'okay',
+    'ndege': 'airplane',
+    'gari': 'car',
+    'barabara': 'road',
+    'daraja': 'bridge',
+    'mtoni': 'river',
+    'mlimani': 'mountain',
+    'shule': 'school',
+    'kanisa': 'church',
+    'soko': 'market',
+    'nyumba': 'house',
+    'umeme': 'electricity',
+    'maji baridi': 'cold water',
+    'maji moto': 'hot water',
+    'chakula': 'food',
+    'njaa': 'hungry',
+    'kiu': 'thirsty',
+    'baridi': 'cold',
+    'joto': 'heat',
+    'upepo': 'wind',
+    'dhoruba': 'storm',
+    'ukame': 'drought',
+    'tetemeko': 'earthquake',
+    'mlipuko': 'explosion',
 }
+
+
+def detect_language(text: str) -> str:
+    """Detect language of text. Returns ISO 639-1 code (e.g. 'sw', 'en')."""
+    if not HAS_LANGDETECT:
+        return 'en'
+    try:
+        return _detect_lang(text)
+    except LangDetectException:
+        return 'en'
 
 
 def normalize(text: str) -> str:
@@ -46,16 +106,13 @@ DISASTER_PRIORITY = [
 ner_pipeline = None
 zero_shot = None
 models_loaded = False
-db_pool = None
 
-# Initialize DB pool for gazetteer fallback if DATABASE_URL is provided
+# Use shared DB pool from db module
 try:
-    DATABASE_URL = os.getenv('DATABASE_URL')
-    if DATABASE_URL:
-        db_pool = pgpool.SimpleConnectionPool(1, int(os.getenv('DB_POOL_MAX', '5')), DATABASE_URL)
-        logger.info('Initialized gazetteer DB pool')
+    _db.get_pool()
+    logger.info('Initialized shared DB pool for gazetteer fallback')
 except Exception as e:
-    logger.warning(f'Failed to initialize DB pool for gazetteer fallback: {e}')
+    logger.warning(f'Failed to initialize shared DB pool: {e}')
 
 
 def _load_models():
@@ -203,7 +260,10 @@ def process_texts(texts: list) -> list:
     _load_models()
 
     if USE_DUMMY or not models_loaded:
-        return [_dummy_for_text(t) for t in texts]
+        results = [_dummy_for_text(t) for t in texts]
+        for r, t in zip(results, texts):
+            r['language'] = detect_language(t)
+        return results
 
     output = []
     normalized_texts = [normalize(t) for t in texts]
@@ -219,7 +279,7 @@ def process_texts(texts: list) -> list:
             locs = []
 
         # If NER produced no locations, attempt a lightweight gazetteer lookup
-        if not locs and db_pool and os.getenv('ENABLE_GAZETTEER_FALLBACK', 'true').lower() == 'true':
+        if not locs and os.getenv('ENABLE_GAZETTEER_FALLBACK', 'true').lower() == 'true':
             try:
                 gaz_results = _gazetteer_lookup_sync(orig)
                 if gaz_results:
@@ -290,6 +350,7 @@ def process_texts(texts: list) -> list:
             'primary_disaster_type': primary,
             'confidence': confidence,
             'raw_text': orig,
+            'language': detect_language(orig),
         })
 
     return output
@@ -300,14 +361,12 @@ def _gazetteer_lookup_sync(text: str) -> list:
 
     Returns list of matched place names (may be empty).
     """
-    if not db_pool:
-        return []
     words = re.findall(r"[\w']+", text)
     max_ngram = 4
     found = []
     conn = None
     try:
-        conn = db_pool.getconn()
+        conn = _db.getconn()
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             # check longer n-grams first
             for n in range(min(max_ngram, len(words)), 0, -1):
@@ -331,7 +390,7 @@ def _gazetteer_lookup_sync(text: str) -> list:
     finally:
         if conn:
             try:
-                db_pool.putconn(conn)
+                _db.putconn(conn)
             except Exception:
                 pass
     return found

@@ -10,5 +10,5 @@ INSERT INTO local_gazetteer (name, geom, source, verified) VALUES
 ('Mombasa',          ST_SetSRID(ST_MakePoint(39.6682, -4.0435), 4326), 'manual', true),
 ('Nairobi',          ST_SetSRID(ST_MakePoint(36.8219, -1.2921), 4326), 'manual', true),
 ('Eldoret',          ST_SetSRID(ST_MakePoint(35.2699,  0.5204), 4326), 'manual', true),
-('Kisumu',           ST_SetSRID(ST_MakePoint(34.7680, -0.0917), 4326), 'manual', true),
+('Kisumu',           ST_SetSRID(ST_MakePoint(34.7679, -0.1022), 4326), 'manual', true),
 ('Nakuru',           ST_SetSRID(ST_MakePoint(36.0667, -0.2833), 4326), 'manual', true);

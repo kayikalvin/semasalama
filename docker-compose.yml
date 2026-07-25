@@ -40,6 +40,8 @@ services:
       AT_USERNAME: ${AT_USERNAME}
       AT_API_KEY: ${AT_API_KEY}
       USHAHIDI_API_KEY: ${USHAHIDI_API_KEY}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-semasalama-admin-change-me-in-production}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
       PORT: 5000
       NODE_ENV: ${NODE_ENV:-development}
     depends_on:

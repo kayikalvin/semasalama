@@ -16,7 +16,9 @@ import {
   Building,
   AlertTriangle,
   Navigation,
+  CheckCircle,
 } from 'lucide-react';
+import useIncidentStore from './store';
 
 const urgencyStyle = {
   CRITICAL: 'bg-red-500/10 text-red-400 border-red-500/20',
@@ -67,6 +69,8 @@ function generateCoTXml(incident) {
 
 export default function IncidentDetail({ incident, onClose }) {
   const [copied, setCopied] = useState(false);
+  const [resolving, setResolving] = useState(false);
+  const { resolveIncident } = useIncidentStore();
   if (!incident) return null;
 
   const Icon = disasterIcon[incident.primary_disaster_type] || AlertTriangle;
@@ -192,6 +196,19 @@ export default function IncidentDetail({ incident, onClose }) {
             )}
           </button>
         </div>
+        <button
+          onClick={async () => {
+            setResolving(true);
+            const ok = await resolveIncident(incident.id);
+            setResolving(false);
+            if (ok) onClose();
+          }}
+          disabled={resolving}
+          className="w-full flex items-center justify-center gap-2 text-[12px] font-medium bg-green-500/10 hover:bg-green-500/20 text-green-400 py-2.5 rounded-xl border border-green-500/20 hover:border-green-500/30 transition-all duration-200 disabled:opacity-50"
+        >
+          <CheckCircle size={13} />
+          {resolving ? 'Resolving...' : 'Mark Resolved'}
+        </button>
       </div>
     </div>
   );
