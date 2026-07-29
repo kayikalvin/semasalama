@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import useIncidentStore from './store';
 import {
@@ -16,6 +16,8 @@ import {
   Crosshair,
   Navigation,
   CheckCircle2,
+  Search,
+  Calendar,
 } from 'lucide-react';
 
 const urgencyBg = {
@@ -198,15 +200,38 @@ export default function IncidentPanel({ onSelectIncident }) {
   const showResolved = useIncidentStore((s) => s.showResolved);
   const setFilterUrgency = useIncidentStore((s) => s.setFilterUrgency);
   const setFilterDisaster = useIncidentStore((s) => s.setFilterDisaster);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
-  const filtered = incidents.filter((inc) => {
+  const filtered = useMemo(() => incidents.filter((inc) => {
     if (!showResolved && inc.resolved_status) return false;
     if (filterUrgency && inc.urgency !== filterUrgency) return false;
     if (filterDisaster && inc.primary_disaster_type !== filterDisaster) return false;
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      const addr = (inc.geocoded_address || '').toLowerCase();
+      const type = (inc.primary_disaster_type || '').toLowerCase();
+      const landmark = (inc.extracted_landmark || '').toLowerCase();
+      if (!addr.includes(q) && !type.includes(q) && !landmark.includes(q)) return false;
+    }
+    if (dateFrom && new Date(inc.created_at) < new Date(dateFrom)) return false;
+    if (dateTo) {
+      const end = new Date(dateTo);
+      end.setDate(end.getDate() + 1);
+      if (new Date(inc.created_at) > end) return false;
+    }
     return true;
-  });
+  }), [incidents, showResolved, filterUrgency, filterDisaster, searchQuery, dateFrom, dateTo]);
 
-  const hasFilters = filterUrgency || filterDisaster;
+  const hasFilters = filterUrgency || filterDisaster || searchQuery || dateFrom || dateTo;
+  const clearAll = () => {
+    setFilterUrgency(null);
+    setFilterDisaster(null);
+    setSearchQuery('');
+    setDateFrom('');
+    setDateTo('');
+  };
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-gray-950">
@@ -233,16 +258,45 @@ export default function IncidentPanel({ onSelectIncident }) {
             </span>
           </div>
           {hasFilters && (
-            <button
-              onClick={() => {
-                setFilterUrgency(null);
-                setFilterDisaster(null);
-              }}
-              className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors"
-            >
-              Clear
+            <button onClick={clearAll} className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors">
+              Clear all
             </button>
           )}
+        </div>
+
+        {/* Search */}
+        <div className="relative">
+          <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-600" />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search incidents..."
+            className="w-full pl-7 pr-3 py-1.5 text-[11px] bg-white/[0.03] border border-white/[0.06] rounded-lg text-gray-300 placeholder-gray-600 focus:outline-none focus:border-white/15 transition-colors"
+          />
+        </div>
+
+        {/* Date range */}
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Calendar size={10} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-600" />
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="w-full pl-6 pr-2 py-1.5 text-[10px] bg-white/[0.03] border border-white/[0.06] rounded-lg text-gray-400 focus:outline-none focus:border-white/15 transition-colors [color-scheme:dark]"
+              title="From date"
+            />
+          </div>
+          <div className="relative flex-1">
+            <Calendar size={10} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-600" />
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="w-full pl-6 pr-2 py-1.5 text-[10px] bg-white/[0.03] border border-white/[0.06] rounded-lg text-gray-400 focus:outline-none focus:border-white/15 transition-colors [color-scheme:dark]"
+              title="To date"
+            />
+          </div>
         </div>
 
         <div className="flex gap-1.5">

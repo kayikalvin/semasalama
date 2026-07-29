@@ -1,0 +1,203 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Sema-Salama Crisis Intelligence API",
+    "description": "Real-time crisis intelligence platform for East African disaster response",
+    "version": "1.0.0",
+    "contact": { "name": "Sema-Salama", "url": "https://github.com/kayikalvin/semasalama" }
+  },
+  "servers": [{ "url": "/", "description": "Local dev" }],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "Health check",
+        "tags": ["System"],
+        "responses": {
+          "200": { "description": "All services healthy" },
+          "503": { "description": "One or more services degraded" }
+        }
+      }
+    },
+    "/api/incidents": {
+      "get": {
+        "summary": "List incidents",
+        "tags": ["Incidents"],
+        "parameters": [
+          { "name": "include_resolved", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "_page", "in": "query", "schema": { "type": "integer", "default": 1 } },
+          { "name": "_limit", "in": "query", "schema": { "type": "integer", "default": 100, "maximum": 200 } }
+        ],
+        "responses": {
+          "200": { "description": "Paginated incident list" }
+        }
+      }
+    },
+    "/api/incidents/{id}": {
+      "get": {
+        "summary": "Get incident by ID",
+        "tags": ["Incidents"],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": { "description": "Incident details" },
+          "404": { "description": "Not found" }
+        }
+      }
+    },
+    "/api/incidents/{id}/resolve": {
+      "patch": {
+        "summary": "Resolve or reopen an incident",
+        "tags": ["Incidents"],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "resolved": { "type": "boolean" },
+                  "resolved_by": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated" },
+          "404": { "description": "Not found" }
+        }
+      }
+    },
+    "/api/analytics/summary": {
+      "get": {
+        "summary": "Analytics summary",
+        "tags": ["Analytics"],
+        "responses": { "200": { "description": "Aggregated stats" } }
+      }
+    },
+    "/api/responders": {
+      "get": {
+        "summary": "List responders",
+        "tags": ["Responders"],
+        "responses": { "200": { "description": "Responder list" } }
+      },
+      "post": {
+        "summary": "Create responder",
+        "tags": ["Responders"],
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/api/responders/{id}": {
+      "get": {
+        "summary": "Get responder",
+        "tags": ["Responders"],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Responder details" } }
+      },
+      "put": {
+        "summary": "Update responder",
+        "tags": ["Responders"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Updated" } }
+      },
+      "delete": {
+        "summary": "Delete responder",
+        "tags": ["Responders"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Deleted" } }
+      }
+    },
+    "/api/admin/dead-letter": {
+      "get": {
+        "summary": "List dead letter queue",
+        "tags": ["Admin"],
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "200": { "description": "Dead letter entries" } }
+      }
+    },
+    "/api/v1/ingest/report": {
+      "post": {
+        "summary": "Submit a public incident report",
+        "tags": ["Ingestion"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["disaster_type", "description"],
+                "properties": {
+                  "disaster_type": { "type": "string", "enum": ["FLOOD", "FIRE", "MEDICAL", "LANDSLIDE", "STRUCTURE_COLLAPSE", "OTHER"] },
+                  "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+                  "location_name": { "type": "string" },
+                  "lat": { "type": "number" },
+                  "lon": { "type": "number" },
+                  "contact_name": { "type": "string" },
+                  "contact_phone": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Report queued for processing" },
+          "400": { "description": "Validation error" }
+        }
+      }
+    },
+    "/api/v1/ingest/sms-webhook": {
+      "post": {
+        "summary": "Africa's Talking SMS webhook",
+        "tags": ["Ingestion"],
+        "responses": { "200": { "description": "ACK" } }
+      }
+    },
+    "/api/v1/ingest/ushahidi-webhook": {
+      "post": {
+        "summary": "Ushahidi webhook",
+        "tags": ["Ingestion"],
+        "responses": { "200": { "description": "Queued" } }
+      }
+    },
+    "/api/v1/ingest/twitter-webhook": {
+      "post": {
+        "summary": "Twitter/X webhook",
+        "tags": ["Ingestion"],
+        "responses": { "200": { "description": "Queued" } }
+      }
+    },
+    "/api/test/ingest": {
+      "post": {
+        "summary": "Test ingest (for development)",
+        "tags": ["Ingestion"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                  "text": { "type": "string" },
+                  "sender": { "type": "string" },
+                  "source": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Queued" } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Admin token from ADMIN_TOKEN env var"
+      }
+    }
+  }
+}

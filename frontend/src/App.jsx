@@ -12,6 +12,7 @@ import IncidentDetail from './IncidentDetail';
 import ClusterLayer from './ClusterLayer';
 import GeolocateButton from './GeolocateButton';
 import ToastContainer from './ToastContainer';
+import BottomSheet from './BottomSheet';
 import {
   Shield,
   Radio,
@@ -27,6 +28,7 @@ import {
   Users,
   Layers,
   Loader2,
+  Plus,
 } from 'lucide-react';
 
 // ─── #4 Code splitting — lazy load admin panel ────────────────
@@ -90,6 +92,8 @@ function createMarkerIcon(urgency, resolved) {
   });
 }
 
+const ReportForm = lazy(() => import('./ReportForm'));
+
 const socket = io();
 
 function MapEvents({ onSelectIncident, focusIncident }) {
@@ -147,7 +151,32 @@ function StatCard({ icon: Icon, label, value, color, bg, pulse }) {
   );
 }
 
+function navigate(path) {
+  window.history.pushState({}, '', path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
 export default function App() {
+  const [route, setRoute] = useState(window.location.pathname);
+
+  useEffect(() => {
+    const onPop = () => setRoute(window.location.pathname);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  if (route.startsWith('/report')) {
+    return (
+      <Suspense fallback={
+        <div className="h-screen flex items-center justify-center bg-[#030712]">
+          <Loader2 size={24} className="text-gray-500 animate-spin" />
+        </div>
+      }>
+        <ReportForm onBack={() => navigate('/')} />
+      </Suspense>
+    );
+  }
+
   const {
     incidents,
     loading,
@@ -228,6 +257,14 @@ export default function App() {
 
         {/* Right — live badge + admin */}
         <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => navigate('/report')}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20 transition-colors text-[10px] font-semibold"
+            title="Report an incident"
+          >
+            <Plus size={12} />
+            Report
+          </button>
           <button
             onClick={() => setShowAnalytics(true)}
             className="p-2 rounded-lg hover:bg-white/[0.05] text-gray-500 hover:text-gray-300 transition-colors"
@@ -418,15 +455,12 @@ export default function App() {
           </AnimatePresence>
         </div>
 
-        {/* Panel — animated collapse, never unmounts */}
+        {/* Desktop panel — side panel */}
         <div
-          className="shrink-0 bg-gray-950 lg:border-l border-white/[0.06] overflow-hidden transition-[height,width] duration-300 ease-in-out flex flex-col min-h-0"
-          style={{
-            height: panelCollapsed ? 0 : undefined,
-            width: panelCollapsed ? 0 : undefined,
-          }}
+          className="hidden lg:flex shrink-0 bg-gray-950 lg:border-l border-white/[0.06] overflow-hidden transition-[width] duration-300 ease-in-out flex-col min-h-0"
+          style={{ width: panelCollapsed ? 0 : 340 }}
         >
-          <div className="h-[50vh] lg:h-full lg:w-[340px] flex flex-col min-h-0">
+          <div className="h-full w-[340px] flex flex-col min-h-0">
             <IncidentPanel
               onSelectIncident={(inc) => {
                 setSelectedIncident(inc);
@@ -436,6 +470,16 @@ export default function App() {
           </div>
         </div>
       </div>
+
+      {/* Mobile bottom sheet */}
+      <BottomSheet collapsed={panelCollapsed} onToggle={setPanelCollapsed}>
+        <IncidentPanel
+          onSelectIncident={(inc) => {
+            setSelectedIncident(inc);
+            setFocusIncident(inc);
+          }}
+        />
+      </BottomSheet>
 
       {/* ─── #4 Code-split admin modal ─── */}
       <AnimatePresence>

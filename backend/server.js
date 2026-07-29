@@ -7,9 +7,12 @@ const crypto = require('crypto');
 const Redis = require('ioredis');
 const rateLimit = require('express-rate-limit');
 const morgan = require('morgan');
+const swaggerUi = require('swagger-ui-express');
 const { z } = require('zod');
 const { Server } = require('socket.io');
 const { Pool } = require('pg');
+const swaggerDoc = require('./swagger.json');
+const promClient = require('prom-client');
 
 const app = express();
 const server = http.createServer(app);
@@ -217,6 +220,29 @@ app.post('/api/test/ingest', testLimiter, validate(TestIngestSchema), async (req
   try {
     await enqueue(source || 'TEST', text, sender || 'unknown');
     res.json({ status: 'queued' });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Public incident report endpoint (no auth required)
+const ReportSchema = z.object({
+  disaster_type: z.enum(['FLOOD', 'FIRE', 'MEDICAL', 'LANDSLIDE', 'STRUCTURE_COLLAPSE', 'OTHER'], { errorMap: () => ({ message: 'Invalid disaster type' }) }),
+  description: z.string().min(10, 'Description must be at least 10 characters').max(2000),
+  location_name: z.string().optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lon: z.number().min(-180).max(180).optional(),
+  contact_name: z.string().optional(),
+  contact_phone: z.string().optional(),
+});
+
+app.post('/api/v1/ingest/report', ingestLimiter, validate(ReportSchema), async (req, res) => {
+  const { disaster_type, description, location_name, lat, lon, contact_name, contact_phone } = req.body;
+  const text = `${disaster_type}: ${description}${location_name ? ` near ${location_name}` : ''}`;
+  const extra = { disaster_type, location_name, lat, lon, contact_name, contact_phone };
+  try {
+    await enqueue('PUBLIC_REPORT', text, contact_phone || 'anonymous', new Date().toISOString(), extra);
+    res.status(201).json({ status: 'queued', message: 'Your report has been submitted. Emergency services have been notified.' });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -472,6 +498,39 @@ app.get('/api/health', async (req, res) => {
 
 // Legacy alias
 app.get('/health', (req, res) => res.redirect('/api/health'));
+
+// ─── Prometheus metrics ────────────────────────────────────
+promClient.collectDefaultMetrics({ prefix: 'semasalama_' });
+
+const httpRequestDuration = new promClient.Histogram({
+  name: 'semasalama_http_request_duration_seconds',
+  help: 'HTTP request duration in seconds',
+  labelNames: ['method', 'route', 'status'],
+  buckets: [0.01, 0.05, 0.1, 0.5, 1, 5],
+});
+
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const route = req.route?.path || req.originalUrl;
+    httpRequestDuration.observe(
+      { method: req.method, route, status: res.statusCode },
+      (Date.now() - start) / 1000
+    );
+  });
+  next();
+});
+
+app.get('/api/metrics', async (req, res) => {
+  res.set('Content-Type', promClient.register.contentType);
+  res.end(await promClient.register.metrics());
+});
+
+// ─── API docs (Swagger) ─────────────────────────────────────
+app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerDoc, {
+  customCss: '.swagger-ui .topbar { display: none } .swagger-ui { background: #030712 }',
+  customSiteTitle: 'Sema-Salama API Docs',
+}));
 
 // ─── Centralized error handler ──────────────────────────────
 app.use((err, req, res, _next) => {
