@@ -1,6 +1,6 @@
-import { useEffect, useState, lazy, Suspense, useCallback, useRef } from 'react';
+import { useEffect, useState, lazy, Suspense } from 'react';
 import { io } from 'socket.io-client';
-import { MapContainer, TileLayer, Marker, Popup, useMap, LayersControl } from 'react-leaflet';
+import { MapContainer, TileLayer, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet.heat';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -9,6 +9,9 @@ import './App.css';
 import useIncidentStore from './store';
 import IncidentPanel from './IncidentPanel';
 import IncidentDetail from './IncidentDetail';
+import ClusterLayer from './ClusterLayer';
+import GeolocateButton from './GeolocateButton';
+import ToastContainer from './ToastContainer';
 import {
   Shield,
   Radio,
@@ -23,6 +26,7 @@ import {
   BarChart3,
   Users,
   Layers,
+  Loader2,
 } from 'lucide-react';
 
 // ─── #4 Code splitting — lazy load admin panel ────────────────
@@ -146,6 +150,7 @@ function StatCard({ icon: Icon, label, value, color, bg, pulse }) {
 export default function App() {
   const {
     incidents,
+    loading,
     addIncident,
     fetchIncidents,
     filterUrgency,
@@ -295,42 +300,12 @@ export default function App() {
             />
             <MapEvents onSelectIncident={setSelectedIncident} focusIncident={focusIncident} />
             {showHeatmap && <HeatLayer points={filtered} />}
-            {filtered.map((inc) => (
-              <Marker
-                key={inc.id}
-                position={[inc.lat, inc.lon]}
-                icon={createMarkerIcon(inc.urgency, inc.resolved_status)}
-                eventHandlers={{
-                  click: (e) => {
-                    e.originalEvent.stopPropagation();
-                    setSelectedIncident(inc);
-                  },
-                }}
-              >
-                <Popup>
-                  <div className="min-w-[160px]">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span
-                        className="w-2 h-2 rounded-full"
-                        style={{ background: urgencyConfig[inc.urgency]?.color }}
-                      />
-                      <span className="font-semibold text-white text-[13px]">
-                        {inc.primary_disaster_type?.replace(/_/g, ' ')}
-                      </span>
-                    </div>
-                    <div
-                      className="text-[11px] font-medium mb-1"
-                      style={{ color: urgencyConfig[inc.urgency]?.color }}
-                    >
-                      {inc.urgency}
-                    </div>
-                    <div className="text-[11px] text-gray-400 leading-relaxed">
-                      {inc.geocoded_address}
-                    </div>
-                  </div>
-                </Popup>
-              </Marker>
-            ))}
+            <ClusterLayer
+              incidents={filtered}
+              iconFn={createMarkerIcon}
+              onSelect={(inc) => setSelectedIncident(inc)}
+              urgencyConfig={urgencyConfig}
+            />
           </MapContainer>
 
           {/* Legend + Layer controls */}
@@ -390,12 +365,22 @@ export default function App() {
             </motion.div>
           </div>
 
+          {/* Loading indicator */}
+          {loading && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] glass rounded-full px-3 py-1.5 flex items-center gap-2 shadow-lg">
+              <Loader2 size={12} className="text-blue-400 animate-spin" />
+              <span className="text-[10px] text-gray-400 font-medium">Loading incidents...</span>
+            </div>
+          )}
+
           {/* Toggle button — top right on map */}
-          <button
-            onClick={() => setPanelCollapsed(!panelCollapsed)}
-            className="absolute top-3 right-3 z-[1000] glass rounded-lg p-2 hover:bg-white/10 transition-colors shadow-lg"
-            title={panelCollapsed ? 'Show panel' : 'Hide panel'}
-          >
+          <div className="absolute top-3 right-3 z-[1000] flex gap-1.5">
+            <GeolocateButton />
+            <button
+              onClick={() => setPanelCollapsed(!panelCollapsed)}
+              className="glass rounded-lg p-2 hover:bg-white/10 transition-colors shadow-lg"
+              title={panelCollapsed ? 'Show panel' : 'Hide panel'}
+            >
             {/* Desktop: side panel icons. Mobile: up/down chevron */}
             <span className="hidden lg:block">
               {panelCollapsed ? (
@@ -412,6 +397,7 @@ export default function App() {
               )}
             </span>
           </button>
+          </div>
 
           {/* Detail overlay */}
           <AnimatePresence>
@@ -489,6 +475,8 @@ export default function App() {
           </Suspense>
         )}
       </AnimatePresence>
+
+      <ToastContainer />
     </div>
   );
 }

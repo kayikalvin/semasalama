@@ -173,8 +173,26 @@ function IncidentCard({ inc, onSelect }) {
   );
 }
 
+function SkeletonCard() {
+  return (
+    <div className="rounded-xl border border-white/[0.06] p-3 space-y-2 animate-pulse">
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-lg bg-white/[0.04] shrink-0" />
+        <div className="flex-1 space-y-2">
+          <div className="h-4 w-24 rounded bg-white/[0.04]" />
+          <div className="flex gap-2">
+            <div className="h-5 w-16 rounded-md bg-white/[0.04]" />
+            <div className="h-5 w-14 rounded-md bg-white/[0.04]" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function IncidentPanel({ onSelectIncident }) {
   const incidents = useIncidentStore((s) => s.incidents);
+  const loading = useIncidentStore((s) => s.loading);
   const filterUrgency = useIncidentStore((s) => s.filterUrgency);
   const filterDisaster = useIncidentStore((s) => s.filterDisaster);
   const showResolved = useIncidentStore((s) => s.showResolved);
@@ -264,7 +282,18 @@ export default function IncidentPanel({ onSelectIncident }) {
 
       {/* List */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-        {filtered.length === 0 ? (
+        {loading ? (
+          Array.from({ length: 4 }).map((_, i) => (
+            <motion.div
+              key={i}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.15, delay: i * 0.05 }}
+            >
+              <SkeletonCard />
+            </motion.div>
+          ))
+        ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
             <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/[0.06] flex items-center justify-center mb-2">
               <Activity size={18} className="text-gray-700" />
