@@ -6,6 +6,8 @@ const http = require('http');
 const crypto = require('crypto');
 const Redis = require('ioredis');
 const rateLimit = require('express-rate-limit');
+const morgan = require('morgan');
+const { z } = require('zod');
 const { Server } = require('socket.io');
 const { Pool } = require('pg');
 
@@ -15,6 +17,7 @@ const io = new Server(server, { cors: { origin: process.env.CORS_ORIGIN || '*' }
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(morgan('combined'));
 
 // ─── #1 Singleton DB pool ────────────────────────────────────
 const db = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
@@ -69,20 +72,68 @@ startIncidentListener();
 const ingestLimiter = rateLimit({
   windowMs: 1000,
   max: 10,
-  message: { status: 'error', message: 'Rate limit exceeded' }
+  message: { status: 'error', message: 'Rate limit exceeded' },
+  standardHeaders: true, legacyHeaders: false,
 });
 
 const testLimiter = rateLimit({
   windowMs: 60000,
   max: 20,
-  message: { status: 'error', message: 'Test rate limit exceeded (20/min)' }
+  message: { status: 'error', message: 'Test rate limit exceeded (20/min)' },
+  standardHeaders: true, legacyHeaders: false,
 });
 
 const adminLimiter = rateLimit({
   windowMs: 60000,
   max: 60,
-  message: { status: 'error', message: 'Admin rate limit exceeded' }
+  message: { status: 'error', message: 'Admin rate limit exceeded' },
+  standardHeaders: true, legacyHeaders: false,
 });
+
+const apiLimiter = rateLimit({
+  windowMs: 60000,
+  max: 120,
+  message: { status: 'error', message: 'API rate limit exceeded (120/min)' },
+  standardHeaders: true, legacyHeaders: false,
+});
+
+// ─── Zod validation schemas ──────────────────────────────────
+const TestIngestSchema = z.object({
+  text: z.string().min(1, 'Missing text'),
+  sender: z.string().optional().default('unknown'),
+  source: z.string().optional().default('TEST'),
+});
+
+const ResolveSchema = z.object({
+  resolved: z.boolean().optional(),
+  resolved_by: z.string().optional().default('operator'),
+});
+
+const ResponderCreateSchema = z.object({
+  organization: z.string().min(1, 'Missing organization'),
+  contact_info: z.record(z.unknown()).optional().default({}),
+  notification_prefs: z.record(z.unknown()).optional().default({ sms: true, email: false }),
+  operational_bounds: z.unknown().optional(),
+});
+
+const ResponderUpdateSchema = z.object({
+  organization: z.string().optional(),
+  contact_info: z.record(z.unknown()).optional(),
+  notification_prefs: z.record(z.unknown()).optional(),
+  active: z.boolean().optional(),
+  operational_bounds: z.unknown().optional(),
+}).refine(d => Object.keys(d).length > 0, { message: 'No fields to update' });
+
+function validate(schema) {
+  return (req, res, next) => {
+    const result = schema.safeParse(req.body);
+    if (!result.success) {
+      return res.status(400).json({ error: 'Validation failed', details: result.error.flatten().fieldErrors });
+    }
+    req.body = result.data;
+    next();
+  };
+}
 
 // ─── #4 Auth middleware for admin routes ──────────────────────
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || 'semasalama-admin-token-change-me';
@@ -161,9 +212,8 @@ app.post('/api/v1/ingest/twitter-webhook', ingestLimiter, async (req, res) => {
 });
 
 // Test ingest endpoint
-app.post('/api/test/ingest', testLimiter, async (req, res) => {
+app.post('/api/test/ingest', testLimiter, validate(TestIngestSchema), async (req, res) => {
   const { text, sender, source } = req.body;
-  if (!text) return res.status(400).json({ error: 'Missing text' });
   try {
     await enqueue(source || 'TEST', text, sender || 'unknown');
     res.json({ status: 'queued' });
@@ -174,9 +224,18 @@ app.post('/api/test/ingest', testLimiter, async (req, res) => {
 
 // ─── Incident endpoints ──────────────────────────────────────
 
-app.get('/api/incidents', async (req, res) => {
+app.get('/api/incidents', apiLimiter, async (req, res) => {
   try {
     const includeResolved = req.query.include_resolved === 'true';
+    const page = Math.max(1, parseInt(req.query._page, 10) || 1);
+    const limit = Math.min(200, Math.max(1, parseInt(req.query._limit, 10) || 100));
+    const offset = (page - 1) * limit;
+
+    const countResult = await db.query(
+      `SELECT COUNT(*)::int as total FROM tactical_incidents ${includeResolved ? '' : 'WHERE resolved_status = FALSE'}`
+    );
+    const total = countResult.rows[0].total;
+
     const { rows } = await db.query(
       `SELECT id, primary_disaster_type, urgency_level AS urgency,
               geocoded_address, ST_Y(geom_location) AS lat, ST_X(geom_location) AS lon,
@@ -184,16 +243,17 @@ app.get('/api/incidents', async (req, res) => {
        FROM tactical_incidents
        ${includeResolved ? '' : 'WHERE resolved_status = FALSE'}
        ORDER BY created_at DESC
-       LIMIT 100`
+       LIMIT $1 OFFSET $2`,
+      [limit, offset]
     );
-    res.json(rows);
+    res.json({ data: rows, total, page, limit, totalPages: Math.ceil(total / limit) });
   } catch (e) {
     console.error(e);
-    res.json([]);
+    res.json({ data: [], total: 0, page: 1, limit: 100, totalPages: 0 });
   }
 });
 
-app.get('/api/incidents/:id', async (req, res) => {
+app.get('/api/incidents/:id', apiLimiter, async (req, res) => {
   try {
     const { rows } = await db.query(
       `SELECT id, primary_disaster_type, all_disaster_types, urgency_level AS urgency,
@@ -214,7 +274,7 @@ app.get('/api/incidents/:id', async (req, res) => {
 });
 
 // Resolve / unresolve an incident
-app.patch('/api/incidents/:id/resolve', async (req, res) => {
+app.patch('/api/incidents/:id/resolve', apiLimiter, validate(ResolveSchema), async (req, res) => {
   try {
     const { resolved, resolved_by } = req.body;
     const { rows } = await db.query(
@@ -236,7 +296,7 @@ app.patch('/api/incidents/:id/resolve', async (req, res) => {
 
 // ─── Analytics endpoints ─────────────────────────────────────
 
-app.get('/api/analytics/summary', async (req, res) => {
+app.get('/api/analytics/summary', apiLimiter, async (req, res) => {
   try {
     const [byUrgency, byDisaster, overTime, responseStats] = await Promise.all([
       db.query(`SELECT urgency_level, COUNT(*)::int as count FROM tactical_incidents GROUP BY urgency_level`),
@@ -296,9 +356,8 @@ app.get('/api/responders/:id', async (req, res) => {
   }
 });
 
-app.post('/api/responders', requireAuth, async (req, res) => {
+app.post('/api/responders', requireAuth, validate(ResponderCreateSchema), async (req, res) => {
   const { organization, contact_info, notification_prefs, operational_bounds } = req.body;
-  if (!organization) return res.status(400).json({ error: 'Missing organization' });
   try {
     const contactJson = contact_info ? (typeof contact_info === 'string' ? contact_info : JSON.stringify(contact_info)) : '{}';
     const notifJson = notification_prefs ? (typeof notification_prefs === 'string' ? notification_prefs : JSON.stringify(notification_prefs)) : '{"sms":true,"email":false}';
@@ -322,7 +381,7 @@ app.post('/api/responders', requireAuth, async (req, res) => {
   }
 });
 
-app.put('/api/responders/:id', requireAuth, async (req, res) => {
+app.put('/api/responders/:id', requireAuth, validate(ResponderUpdateSchema), async (req, res) => {
   const { organization, contact_info, notification_prefs, active, operational_bounds } = req.body;
   try {
     const setClauses = [];
@@ -334,8 +393,6 @@ app.put('/api/responders/:id', requireAuth, async (req, res) => {
     if (notification_prefs !== undefined) { setClauses.push(`notification_prefs = $${idx++}::jsonb`); values.push(typeof notification_prefs === 'string' ? notification_prefs : JSON.stringify(notification_prefs)); }
     if (active !== undefined) { setClauses.push(`active = $${idx++}`); values.push(active); }
     if (operational_bounds !== undefined) { setClauses.push(`operational_bounds = ST_GeomFromGeoJSON($${idx}::jsonb)`); values.push(JSON.stringify(operational_bounds)); idx++; }
-
-    if (setClauses.length === 0) return res.status(400).json({ error: 'No fields to update' });
 
     values.push(req.params.id);
     const { rows } = await db.query(
@@ -391,19 +448,37 @@ app.delete('/api/admin/dead-letter/:id', adminLimiter, requireAuth, async (req, 
 });
 
 // ─── Health check ────────────────────────────────────────────
-app.get('/health', async (req, res) => {
-  let redisStatus = 'disconnected', deadLetterCount = -1, streamDepth = -1;
+app.get('/api/health', async (req, res) => {
+  const checks = { redis: 'disconnected', database: 'disconnected' };
   try {
     await redis.ping();
-    redisStatus = 'connected';
-    deadLetterCount = await redis.xlen('emergency:feed:dead');
-    streamDepth = await redis.xlen('emergency:feed');
-  } catch(e) { console.error(e); }
-  res.json({
-    status: redisStatus === 'connected' ? 'ok' : 'degraded',
-    redis: redisStatus,
-    dead_letter_count: deadLetterCount,
-    stream_depth: streamDepth
+    checks.redis = 'connected';
+  } catch(e) { checks.redis = 'error'; }
+  try {
+    await db.query('SELECT 1');
+    checks.database = 'connected';
+  } catch(e) { checks.database = 'error'; }
+
+  const allOk = Object.values(checks).every(s => s === 'connected');
+  res.status(allOk ? 200 : 503).json({
+    status: allOk ? 'ok' : 'degraded',
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+    checks,
+    dead_letter_count: checks.redis === 'connected' ? await redis.xlen('emergency:feed:dead').catch(() => -1) : -1,
+    stream_depth: checks.redis === 'connected' ? await redis.xlen('emergency:feed').catch(() => -1) : -1,
+  });
+});
+
+// Legacy alias
+app.get('/health', (req, res) => res.redirect('/api/health'));
+
+// ─── Centralized error handler ──────────────────────────────
+app.use((err, req, res, _next) => {
+  console.error(`[ERROR] ${req.method} ${req.originalUrl} — ${err.message}`);
+  res.status(err.status || 500).json({
+    error: err.expose ? err.message : 'Internal server error',
+    ...(process.env.NODE_ENV !== 'production' && { detail: err.stack }),
   });
 });
 

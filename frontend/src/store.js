@@ -24,10 +24,10 @@ const useIncidentStore = create((set, get) => ({
   fetchIncidents: async (includeResolved) => {
     try {
       const show = includeResolved !== undefined ? includeResolved : get().showResolved;
-      const url = show ? '/api/incidents?include_resolved=true' : '/api/incidents';
+      const url = show ? '/api/incidents?include_resolved=true&_limit=200' : '/api/incidents?_limit=200';
       const res = await fetch(url);
-      const data = await res.json();
-      set({ incidents: data });
+      const result = await res.json();
+      set({ incidents: result.data || result });
     } catch (e) {
       console.error('Failed to fetch incidents:', e);
     }
