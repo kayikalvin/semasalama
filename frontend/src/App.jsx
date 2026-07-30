@@ -112,6 +112,72 @@ function MapEvents({ onSelectIncident, focusIncident }) {
   return null;
 }
 
+function MapOverlay({
+  showHeatmap, setShowHeatmap, mapLayer, setMapLayer,
+  loading, selectedIncident, setSelectedIncident,
+  panelCollapsed, setPanelCollapsed,
+}) {
+  return (
+    <>
+      {/* Legend + Layer controls */}
+      <div className="absolute bottom-3 left-3 z-[1000] flex items-end gap-2">
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-xl px-3 py-2.5 shadow-xl">
+          <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">Layers</div>
+          <div className="space-y-1">
+            <button onClick={() => setMapLayer(mapLayer === 'dark' ? 'satellite' : 'dark')} className="flex items-center gap-2 text-[10px] text-gray-400 hover:text-white transition-colors w-full">
+              <Layers size={10} /> {mapLayer === 'dark' ? 'Satellite' : 'Dark'}
+            </button>
+            <button onClick={() => setShowHeatmap(!showHeatmap)} className={`flex items-center gap-2 text-[10px] transition-colors w-full ${showHeatmap ? 'text-orange-400' : 'text-gray-400 hover:text-white'}`}>
+              <span className="w-2 h-2 rounded-full" style={{ background: showHeatmap ? '#f59e0b' : '#6b7280' }} /> Heatmap
+            </button>
+          </div>
+        </motion.div>
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-xl px-3 py-2.5 shadow-xl">
+          <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">Legend</div>
+          <div className="space-y-1.5">
+            {Object.entries(urgencyConfig).map(([key, cfg]) => (
+              <div key={key} className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full" style={{ background: cfg.color, boxShadow: `0 0 6px ${cfg.color}60` }} />
+                <span className="text-[10px] text-gray-400 capitalize">{key.toLowerCase()}</span>
+              </div>
+            ))}
+            <div className="flex items-center gap-2 pt-1 border-t border-white/[0.06]">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span className="text-[10px] text-gray-400">Resolved</span>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+
+      {/* Loading indicator */}
+      {loading && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] glass rounded-full px-3 py-1.5 flex items-center gap-2 shadow-lg">
+          <Loader2 size={12} className="text-blue-400 animate-spin" />
+          <span className="text-[10px] text-gray-400 font-medium">Loading incidents...</span>
+        </div>
+      )}
+
+      {/* Top-right buttons */}
+      <div className="absolute top-3 right-3 z-[1000] flex gap-1.5">
+        <GeolocateButton />
+        <button onClick={() => setPanelCollapsed(!panelCollapsed)} className="glass rounded-lg p-2 hover:bg-white/10 transition-colors shadow-lg" title={panelCollapsed ? 'Show panel' : 'Hide panel'}>
+          <span className="hidden lg:block">{panelCollapsed ? <PanelLeftOpen size={16} className="text-gray-400" /> : <PanelLeftClose size={16} className="text-gray-400" />}</span>
+          <span className="lg:hidden">{panelCollapsed ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}</span>
+        </button>
+      </div>
+
+      {/* Detail overlay */}
+      <AnimatePresence>
+        {selectedIncident && (
+          <motion.div initial={{ opacity: 0, scale: 0.95, y: -10 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: -10 }} transition={{ duration: 0.2, ease: 'easeOut' }} className="absolute top-3 left-3 z-[1000] max-w-[calc(100vw-1.5rem)] sm:max-w-sm">
+            <IncidentDetail incident={selectedIncident} onClose={() => setSelectedIncident(null)} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
+
 function HeatLayer({ points }) {
   const map = useMap();
   useEffect(() => {
@@ -343,116 +409,14 @@ export default function App() {
               onSelect={(inc) => setSelectedIncident(inc)}
               urgencyConfig={urgencyConfig}
             />
+            <MapOverlay
+              showHeatmap={showHeatmap} setShowHeatmap={setShowHeatmap}
+              mapLayer={mapLayer} setMapLayer={setMapLayer}
+              loading={loading}
+              selectedIncident={selectedIncident} setSelectedIncident={setSelectedIncident}
+              panelCollapsed={panelCollapsed} setPanelCollapsed={setPanelCollapsed}
+            />
           </MapContainer>
-
-          {/* Legend + Layer controls */}
-          <div className="absolute bottom-3 left-3 z-[1000] flex items-end gap-2">
-            {/* Layer controls */}
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="glass rounded-xl px-3 py-2.5 shadow-xl"
-            >
-              <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">
-                Layers
-              </div>
-              <div className="space-y-1">
-                <button
-                  onClick={() => setMapLayer(mapLayer === 'dark' ? 'satellite' : 'dark')}
-                  className="flex items-center gap-2 text-[10px] text-gray-400 hover:text-white transition-colors w-full"
-                >
-                  <Layers size={10} />
-                  {mapLayer === 'dark' ? 'Satellite' : 'Dark'}
-                </button>
-                <button
-                  onClick={() => setShowHeatmap(!showHeatmap)}
-                  className={`flex items-center gap-2 text-[10px] transition-colors w-full ${showHeatmap ? 'text-orange-400' : 'text-gray-400 hover:text-white'}`}
-                >
-                  <span className="w-2 h-2 rounded-full" style={{ background: showHeatmap ? '#f59e0b' : '#6b7280' }} />
-                  Heatmap
-                </button>
-              </div>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="glass rounded-xl px-3 py-2.5 shadow-xl"
-            >
-              <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">
-                Legend
-              </div>
-              <div className="space-y-1.5">
-                {Object.entries(urgencyConfig).map(([key, cfg]) => (
-                  <div key={key} className="flex items-center gap-2">
-                    <span
-                      className="w-2 h-2 rounded-full"
-                      style={{ background: cfg.color, boxShadow: `0 0 6px ${cfg.color}60` }}
-                    />
-                    <span className="text-[10px] text-gray-400 capitalize">
-                      {key.toLowerCase()}
-                    </span>
-                  </div>
-                ))}
-                <div className="flex items-center gap-2 pt-1 border-t border-white/[0.06]">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span className="text-[10px] text-gray-400">Resolved</span>
-                </div>
-              </div>
-            </motion.div>
-          </div>
-
-          {/* Loading indicator */}
-          {loading && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] glass rounded-full px-3 py-1.5 flex items-center gap-2 shadow-lg">
-              <Loader2 size={12} className="text-blue-400 animate-spin" />
-              <span className="text-[10px] text-gray-400 font-medium">Loading incidents...</span>
-            </div>
-          )}
-
-          {/* Toggle button — top right on map */}
-          <div className="absolute top-3 right-3 z-[1000] flex gap-1.5">
-            <GeolocateButton />
-            <button
-              onClick={() => setPanelCollapsed(!panelCollapsed)}
-              className="glass rounded-lg p-2 hover:bg-white/10 transition-colors shadow-lg"
-              title={panelCollapsed ? 'Show panel' : 'Hide panel'}
-            >
-            {/* Desktop: side panel icons. Mobile: up/down chevron */}
-            <span className="hidden lg:block">
-              {panelCollapsed ? (
-                <PanelLeftOpen size={16} className="text-gray-400" />
-              ) : (
-                <PanelLeftClose size={16} className="text-gray-400" />
-              )}
-            </span>
-            <span className="lg:hidden">
-              {panelCollapsed ? (
-                <ChevronUp size={16} className="text-gray-400" />
-              ) : (
-                <ChevronDown size={16} className="text-gray-400" />
-              )}
-            </span>
-          </button>
-          </div>
-
-          {/* Detail overlay */}
-          <AnimatePresence>
-            {selectedIncident && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95, y: -10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95, y: -10 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
-                className="absolute top-3 left-3 z-[1000] max-w-[calc(100vw-1.5rem)] sm:max-w-sm"
-              >
-                <IncidentDetail
-                  incident={selectedIncident}
-                  onClose={() => setSelectedIncident(null)}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
         </div>
 
         {/* Desktop panel — side panel */}
