@@ -90,7 +90,7 @@ export default function IncidentDetail({ incident, onClose }) {
   };
 
   return (
-    <div className="glass rounded-2xl shadow-2xl shadow-black/40 w-[calc(100vw-1.5rem)] sm:w-80 overflow-hidden">
+    <div className="glass rounded-2xl shadow-2xl shadow-black/40 w-full overflow-hidden">
       {/* Gradient header */}
       <div className={`relative bg-gradient-to-br ${accent} px-4 pt-4 pb-3 border-b border-white/5`}>
         <div className="flex items-start justify-between">

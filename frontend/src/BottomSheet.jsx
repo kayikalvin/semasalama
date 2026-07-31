@@ -47,14 +47,14 @@ export default function BottomSheet({ children, collapsed, onToggle }) {
   return (
     <motion.div
       ref={constraintsRef}
-      className="lg:hidden fixed bottom-0 left-0 right-0 z-40"
+      className="lg:hidden fixed bottom-0 left-0 right-0 z-[9997]"
       style={{ height: sheetHeight }}
       animate={{ height: sheetHeight }}
       transition={{ type: 'spring', damping: 30, stiffness: 300 }}
     >
-      {/* Drag handle */}
+      {/* Drag handle — thicker for mobile touch */}
       <div
-        className="absolute top-0 left-0 right-0 h-8 flex items-center justify-center cursor-grab active:cursor-grabbing z-10 touch-none"
+        className="absolute top-0 left-0 right-0 h-10 flex items-center justify-center cursor-grab active:cursor-grabbing z-10 touch-none select-none"
         onPointerDown={(e) => {
           const target = e.currentTarget.parentElement;
           if (target) {
