@@ -410,6 +410,8 @@ npm test           # mocha — rate limits, auth, endpoint behavior
 
 ## 13. Related documents
 
+- **`PROJECT_OVERVIEW.md`** — repository-wide mission, architecture, component map,
+  report flow, current maturity, limitations, and operational roadmap.
 - **`GRANT_SUMMARY.md`** — problem, solution, technical innovation, beneficiaries, SDG
   alignment, funding rationale, and funding sources.
 - **`improvements.md`** — development log and roadmap of hardening/extension work.
